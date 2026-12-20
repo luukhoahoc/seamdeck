@@ -1,8 +1,8 @@
 import type { Connection } from "@schema/Connection";
 import { Boundary } from "../kit/Boundary";
 import type { View } from "@schema/View";
-import { Layers, Maximize2, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Settings, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Layers, Maximize2, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Pong, coreApi } from "../core/api";
 import { useHost } from "../host/context";
 import { modLabel } from "../host/platform";
@@ -20,7 +20,7 @@ import { SettingsPage, type Tab } from "../settings/SettingsPage";
 import { resolve } from "../work/transport";
 import { KIND_ICON, State, WorkView } from "../work/ui/WorkView";
 import { InsightPage, useProject } from "../insight/InsightPage";
-import { useOverview } from "../insight/overview";
+import { useOverview, useQueueCounts } from "../insight/overview";
 import { type Route, useRoute, viewHref } from "./route";
 
 
@@ -90,6 +90,7 @@ function Shell() {
   const [route, go] = useRoute();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<{ text: string; unauthorized: boolean } | null>(null);
+  const [viewQuery, setViewQuery] = useState("");
   const [navOpen, setNavOpen] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [folded, toggleSide] = useSideFolded();
@@ -121,13 +122,18 @@ function Shell() {
     if (first) go(viewHref(first.id), true);
   }, [route.page, loaded, go]);
 
-  useEffect(() => setNavOpen(false), [route]);
+  useEffect(() => { setNavOpen(false); setViewQuery(""); }, [route]);
 
   // The page width, not the window's: a side panel in a wide window is narrow.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const app = appRef.current;
     if (!app) return;
-    const observer = new ResizeObserver(() => setNarrow(app.clientWidth <= NARROW_PX));
+    const measure = () => {
+      const width = app.clientWidth;
+      if (width) setNarrow(width <= NARROW_PX);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(app);
     return () => observer.disconnect();
   }, [loaded]);
@@ -159,7 +165,13 @@ function Shell() {
 
   const write = loaded.pong.capabilities.write;
   const current = route.page === "view" ? loaded.views.find((v) => v.id === route.id) : undefined;
-  const byKind = (["issues", "mrs", "pipelines"] as const).map((k) => [k, loaded.views.filter((v) => v.kind === k)] as const).filter(([, vs]) => vs.length);
+  const needle = viewQuery.trim().toLowerCase();
+  const matches = needle ? loaded.views.filter((v) =>
+    [v.name, v.project, v.team].some((value) => value?.toLowerCase().includes(needle)),
+  ) : loaded.views;
+  const byKind = (["issues", "mrs", "pipelines"] as const)
+    .map((k) => [k, matches.filter((v) => v.kind === k)] as const)
+    .filter(([, vs]) => vs.length);
   const edit = (type: EditTarget["type"], id: string | null) => setDialog({ type, id });
 
   // Narrow: a menu button opens the sheet. Wide: a button brings back a folded sidebar.
@@ -198,7 +210,7 @@ function Shell() {
 
   return (
     <div ref={appRef} className="sd-app" data-narrow={narrow || undefined} data-nav={navOpen ? "open" : "closed"} data-side={folded ? "folded" : undefined}>
-      <nav id="sd-side" className="sd-side" aria-label={t("nav.views")}>
+      <nav id="sd-side" className="sd-side" inert={narrow && !navOpen} aria-label={t("nav.views")}>
         <div className="sd-brand">
           <Mark className="sd-brand-mark" />
           <span className="sd-nav-text">seamdeck</span>
@@ -233,7 +245,23 @@ function Shell() {
             <Plus className="sd-icon" />
           </button>
         </div>
+        {loaded.views.length > 1 ? (
+          <label className="sd-search sd-view-finder">
+            <Search className="sd-icon" />
+            <input type="search" value={viewQuery} aria-label={t("nav.findView")} placeholder={t("nav.findView")}
+              onChange={(e) => setViewQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && viewQuery) { e.preventDefault(); setViewQuery(""); }
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && needle && matches.length === 1 && matches[0]) {
+                  go(viewHref(matches[0].id));
+                  setNavOpen(false);
+                  setViewQuery("");
+                }
+              }} />
+          </label>
+        ) : null}
         <div className="sd-side-scroll">
+          {needle && !byKind.length ? <p role="status" className="sd-side-label">{t("filter.none")}</p> : null}
           {loaded.views.length === 0 ? <p className="sd-side-label">{t("nav.noViews")}</p> : null}
           {byKind.map(([kind, views]) => (
             <div key={kind} className="sd-side-group">
@@ -262,7 +290,7 @@ function Shell() {
           </a>
           <div className="sd-mode" title={loaded.pong.host}>
             <span className={write ? "sd-dot sd-dot-ok" : "sd-dot"} />
-            {`${write ? t("nav.canWrite") : t("nav.readOnly")} · ${loaded.pong.host}`}
+            {`${t("ins.trackAccess")}: ${write ? t("nav.canWrite") : t("nav.readOnly")} · ${loaded.pong.host}`}
           </div>
         </div>
       </nav>
@@ -311,18 +339,19 @@ function Shell() {
 function InsightNav({ route }: { route: Route }) {
   const t = useT();
   const host = useHost();
-  const [project] = useProject();
-  const ov = useOverview(host, project);
+  const [project, , paths] = useProject();
+  useOverview(host, project);
+  const topics = useQueueCounts(paths);
   const on = route.page === "insight";
   const attn = on && route.params.get("attn") === "1";
-  const nAttn = ov?.topics.filter((x) => x.attention).length ?? 0;
+  const nAttn = topics?.filter((x) => x.attention).length ?? 0;
   return (
     <div className="sd-side-group">
       <div className="sd-side-label">{t("nav.insight")}</div>
       <a className="sd-nav" href="#/insight" aria-current={on && !attn ? "page" : undefined}>
         <ShieldCheck className="sd-icon" />
         <span className="sd-nav-text">{t("nav.topics")}</span>
-        {ov ? <span className="sd-nav-count">{ov.topics.length}</span> : null}
+        {topics?.length ? <span className="sd-nav-count">{topics.length}</span> : null}
       </a>
       <a className="sd-nav" href="#/insight?attn=1" aria-current={attn ? "page" : undefined}>
         <TriangleAlert className="sd-icon" />

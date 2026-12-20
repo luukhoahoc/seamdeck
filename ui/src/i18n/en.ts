@@ -25,7 +25,8 @@ export const en = {
   "settings.loadFailed": "Could not read settings: {message}",
   "settings.saveFailed": "Could not save: {message}",
 
-  "conn.empty": "No connection yet. Add one to see issues, merge requests and pipelines.",
+  "conn.empty":
+    "No connection yet. Add one to see issues, merge requests and pipelines.",
   "conn.add": "Add connection",
   "conn.name": "Name",
   "conn.platform": "Platform",
@@ -35,7 +36,8 @@ export const en = {
   "conn.host": "Host",
   "conn.host.hint": "Empty for {default}",
   "conn.tokenEnv": "Token variable",
-  "conn.tokenEnv.hint": "The name of the variable, e.g. GITLAB_TOKEN. The token itself is never stored.",
+  "conn.tokenEnv.hint":
+    "The name of the variable, e.g. GITLAB_TOKEN. The token itself is never stored.",
   "conn.ready": "Ready",
   "conn.notReady": "Not ready",
   "conn.unchecked": "Save to check",
@@ -64,18 +66,22 @@ export const en = {
   "view.branch": "Branch",
   "view.active": "Open first",
 
-  "hosts.intro": "What each app may do with seamdeck. Everything is off until you turn it on here.",
+  "hosts.intro":
+    "What each app may do with seamdeck. Everything is off until you turn it on here.",
   "hosts.host": "Host",
   "hosts.write": "Change the tracker",
   "hosts.write.hint": "Move, edit, comment, merge",
   "hosts.insightDelete": "Delete insight files",
   "hosts.this": "this app",
-  "hosts.confirm.write": "{host} will be able to change issues and merge requests on your behalf. Turn on?",
-  "hosts.confirm.insightDelete": "{host} will be able to delete insight files in your projects. Turn on?",
+  "hosts.confirm.write":
+    "{host} will be able to change issues and merge requests on your behalf. Turn on?",
+  "hosts.confirm.insightDelete":
+    "{host} will be able to delete insight files in your projects. Turn on?",
   "hosts.turnOn": "Turn on",
   "hosts.audit": "Recent changes",
   "hosts.audit.empty": "No change recorded yet.",
-  "hosts.audit.line": "{when}: {by} set {host} to write {write}, delete insight {insightDelete}",
+  "hosts.audit.line":
+    "{when}: {by} set {host} to write {write}, delete insight {insightDelete}",
 
   "about.core": "Core",
   "about.contract": "Contract",
@@ -83,6 +89,8 @@ export const en = {
   "about.transport": "Connected through",
   "about.features": "Features",
 
+  "nav.findView": "Find a view",
+  "ins.unknownAge": "Freshness unknown",
   "nav.views": "Views",
   "nav.settings": "Settings",
   "nav.surfacePanel": "Open as side panel",
@@ -92,24 +100,29 @@ export const en = {
   "nav.sidebarHide": "Hide sidebar",
   "nav.sidebarShow": "Show sidebar",
   "clip.title": "Copy this text yourself",
-  "clip.body": "This app could not reach the clipboard. The text is selected below: press {key} to copy it.",
+  "clip.body":
+    "This app could not reach the clipboard. The text is selected below: press {key} to copy it.",
   "clip.done": "Done",
   "nav.readOnly": "Read-only",
   "nav.canWrite": "Edits allowed",
   "nav.noViews": "No view yet",
 
   "home.title": "Nothing to show yet",
-  "home.body": "Connect GitLab, GitHub or Linear, then add a view: an issue board, your merge requests or a branch's pipelines.",
+  "home.body":
+    "Connect GitLab, GitHub or Linear, then add a view: an issue board, your merge requests or a branch's pipelines.",
   "home.cta": "Open settings",
-  "view.problem.pipelinesGroup": "Pipelines need one project: GitLab lists pipelines per project, not per group.",
+  "view.problem.pipelinesGroup":
+    "Pipelines need one project: GitLab lists pipelines per project, not per group.",
   "import.title": "Import",
-  "import.body": "Bring in the views this app saved before seamdeck. Only works once, before seamdeck has its own settings file.",
+  "import.body":
+    "Bring in the views this app saved before seamdeck. Only works once, before seamdeck has its own settings file.",
   "import.run": "Import views",
   "import.done": "Imported {views} views and {connections} connections.",
   "import.skipped": "Nothing imported: seamdeck already has a settings file.",
   "import.none": "This app has no saved views to import.",
   "view.missing": "This view no longer exists.",
-  "view.noConnection": "This view's connection was removed. Pick another one in Settings.",
+  "view.noConnection":
+    "This view's connection was removed. Pick another one in Settings.",
   "view.loadFailed": "Could not load {name}",
   "view.refresh": "Refresh",
   "view.edit": "Edit view",
@@ -150,6 +163,8 @@ export const en = {
   "drawer.open": "Open in tracker",
   "drawer.addToChat": "Add to chat",
   "drawer.copy": "Copy reference",
+  "drawer.copyLink": "Copy link",
+  "drawer.linkCopied": "Link copied",
   "drawer.added": "Added to the chat box. Nothing was sent.",
   "drawer.copied": "Copied",
   "drawer.status": "Status",
@@ -176,10 +191,12 @@ export const en = {
   "drawer.closeIssue": "Close issue",
   "drawer.reopen": "Reopen",
   "drawer.saved": "Saved",
-  "drawer.conflict": "Someone changed this on the server after you opened it. Nothing was saved.",
+  "drawer.conflict":
+    "Someone changed this on the server after you opened it. Nothing was saved.",
   "drawer.loadLatest": "Load latest",
   "drawer.failed": "Failed: {message}",
-  "drawer.readOnly": "Read-only here. Turn on \"Change the tracker\" for this app in Settings to edit.",
+  "drawer.readOnly":
+    'Read-only here. Turn on "Change the tracker" for this app in Settings to edit.',
 
   "mr.branches": "Branches",
   "mr.reviewers": "Reviewers",
@@ -194,11 +211,14 @@ export const en = {
   "mr.approved": "Approved",
   "mr.merge": "Merge",
   "mr.merge.title": "Merge {key} into {target}?",
-  "mr.merge.body": "seamdeck sends the commit you are looking at ({sha}). If anything was pushed after you opened this, GitLab refuses and nothing is merged.",
+  "mr.merge.body":
+    "seamdeck sends the commit you are looking at ({sha}). If anything was pushed after you opened this, GitLab refuses and nothing is merged.",
   "mr.merge.noAuto": "This merges now. It never turns on auto-merge.",
   "mr.merged": "{key} merged",
-  "mr.newCommits": "New commits were pushed since you opened this. Nothing was merged.",
-  "mr.notMergeable": "GitLab does not report this merge request as ready: {status}",
+  "mr.newCommits":
+    "New commits were pushed since you opened this. Nothing was merged.",
+  "mr.notMergeable":
+    "GitLab does not report this merge request as ready: {status}",
   "mr.draft": "Draft",
   "mr.conflicts": "Conflicts",
 
@@ -242,7 +262,8 @@ export const en = {
   "meta.updated": "updated {when}",
   "common.close": "Close",
 
-  "error.unauthorized": "This tab has no access. Open the link that `seamdeck web` printed.",
+  "error.unauthorized":
+    "This tab has no access. Open the link that `seamdeck web` printed.",
 
   // Work: plugin parity (grouping, filters, MR tabs, job log)
   "board.showMore": "Show {n} more",
@@ -363,9 +384,11 @@ export const en = {
   "conn.signedInAs": "Signed in as {user}",
   "conn.test": "Test sign-in",
   "home.titleView": "Add your first view",
-  "home.bodyView": "A view is a saved list: a team's issues, a project's merge requests or its pipelines.",
+  "home.bodyView":
+    "A view is a saved list: a team's issues, a project's merge requests or its pipelines.",
   "view.branch.hint": "Optional: only this branch.",
-  "view.columns.hint": "Optional. Labels that act as statuses, in order, e.g. STATUS::TODO, STATUS::DOING.",
+  "view.columns.hint":
+    "Optional. Labels that act as statuses, in order, e.g. STATUS::TODO, STATUS::DOING.",
   "view.editTitle": "Edit view",
   "view.members.hint": "Usernames, separated by commas.",
   "view.name.placeholder": "Team issues",
@@ -375,7 +398,14 @@ export const en = {
   "ins.copiedPrompt": "No chat box here: the prompt was copied",
   "ins.loadFailed": "Could not read the insights",
   "ins.pickProject": "Pick a project",
-  "ins.pickHint": "Insight reads docs/insights/ of a local checkout. Give its absolute path.",
+  "ins.addFolder": "Add folder",
+  "ins.allProjects": "All projects",
+  "ins.removeProject": "Remove from Topics: {path}",
+  "ins.scanning": "Looking for projects…",
+  "ins.partial": "Some folders were skipped. Choose a smaller folder to search again.",
+  "ins.pickHint": "Select a project or a parent folder to find nested projects with topics.",
+  "ins.trackAccess": "Tracker",
+  "ins.scanAgain": "Scan subfolders",
   "ins.pickFound": "Or pick a project your agents already know:",
   "ins.pickLooking": "Looking for the projects your agents know…",
   "ins.worktree": "work tree",
@@ -392,26 +422,33 @@ export const en = {
   "ins.badFiles": "Unreadable files: {n}",
   "ins.delete": "Delete this insight file",
   "ins.deleteTitle": "Delete {topic}?",
-  "ins.deleteBody": "Removes {file} from the checkout. Diagrams stay. Git still has it.",
+  "ins.deleteBody":
+    "Removes {file} from the checkout. Diagrams stay. Git still has it.",
   "ins.deleted": "Deleted {file}",
   "ins.tab.brief": "Brief",
   "ins.tab.checks": "Checks",
   "ins.tab.open": "Open items",
   "ins.tab.decisions": "Decisions",
   "ins.tab.map": "Map",
+  "ins.tab.charts": "Charts",
+  "ins.noCharts": "No charts. Agents add them to {dir}.",
+  "ins.searchCharts": "Search charts ({n})",
+  "ins.chartsOmitted": "{n} more charts not shown.",
   "ins.sections": "Sections",
   "ins.statsChecks": "{pass} pass · {fail} fail · {nv} not verified",
   "ins.statsOpen": "blocking: {blockers}",
   "ins.statsDecisions": "replaced: {n}",
   "ins.statsMap": "flows, states, data",
   "ins.warnings": "Warnings in this file: {n}",
-  "ins.noGit": "Not a git checkout: cannot tell whether checks are out of date.",
+  "ins.noGit":
+    "Not a git checkout: cannot tell whether checks are out of date.",
   "ins.fresh": "Every verified check still holds at {head}.",
   "ins.mayBeOld": "May be out of date",
   "ins.staleCount": "verified before later changes: {n} (now at {head})",
   "ins.changedFiles": "Changed since",
   "ins.showStale": "Show these checks",
-  "ins.briefLong": "The Brief is {n} words; keep it to one screen (about {max}).",
+  "ins.briefLong":
+    "The Brief is {n} words; keep it to one screen (about {max}).",
   "ins.goal": "Goal",
   "ins.actors": "Actors",
   "ins.inScope": "In scope",
@@ -427,7 +464,8 @@ export const en = {
   "ins.envName": "Name, e.g. Staging",
   "ins.envUrl": "Base URL",
   "ins.envAccount": "Account: an email or a role",
-  "ins.envNote": "Saved on this device only. Never a password: the agent uses the credentials it already has.",
+  "ins.envNote":
+    "Saved on this device only. Never a password: the agent uses the credentials it already has.",
   "ins.more": "More actions",
   "ins.noChecks": "No checks yet.",
   "ins.askWrite": "Have the agent write the missing checks",
@@ -440,7 +478,8 @@ export const en = {
   "ins.flag.stale": "Needs a recheck",
   "ins.flag.missing": "No evidence",
   "ins.flag.blocked": "Blocked",
-  "ins.handHint": "Puts a prompt in the chat box (copies it when there is none); never sends",
+  "ins.handHint":
+    "Puts a prompt in the chat box (copies it when there is none); never sends",
   "ins.askVerify": "Verify {n} with the agent",
   "ins.copyChecklist": "Copy {n} as a checklist",
   "ins.copyReport": "Copy QC report of {n}",
@@ -448,7 +487,8 @@ export const en = {
   "ins.noEvidence": "no evidence",
   "ins.recheck": "needs a recheck",
   "ins.blockedBy": "blocked by {id}",
-  "ins.missingWhy": "pass/fail needs evidence and a time; shown as not verified",
+  "ins.missingWhy":
+    "pass/fail needs evidence and a time; shown as not verified",
   "ins.checkedAt": "Checked",
   "ins.agent": "agent",
   "ins.commit": "Commit",
@@ -493,6 +533,7 @@ export const en = {
   "ins.hint.open": "Questions, risks and blockers, with owners",
   "ins.hint.decisions": "What was decided and why, newest first",
   "ins.hint.map": "Flows, states and data",
+  "ins.hint.charts": "Numbers, trends and quick pictures",
   "ins.lastBy": "Last written by {who} {when}",
   "ins.retiredN": "+{n} retired",
   "ins.rail": "What blocks and what was decided",
@@ -517,9 +558,12 @@ export const en = {
   "ins.coversShort": "covers {glob}",
   "nav.topics": "Topics",
   "nav.attention": "Needs attention",
-  "ins.topicPrompt": "Insight topic {id} ({file}): {pass}/{total} checks pass, {fail} failing, {recheck} need a recheck, {blockers} open blockers. Read it before you change this work.",
-  "ins.attnIntro": "Topics with a failing check, a check older than the code, or an open blocker.",
-  "ins.topicsIntro": "One topic per piece of work. The agent writes {dir}/<topic>/insight.json; this page reads it.",
+  "ins.topicPrompt":
+    "Insight topic {id} ({file}): {pass}/{total} checks pass, {fail} failing, {recheck} need a recheck, {blockers} open blockers. Read it before you change this work.",
+  "ins.attnIntro":
+    "Topics with a failing check, a check older than the code, or an open blocker.",
+  "ins.topicsIntro":
+    "One topic per piece of work. The agent writes {dir}/<topic>/insight.json; this page reads it.",
   "ins.filterTopics": "Filter topics",
   "ins.topicsSorted": "{n} topics · sorted by attention",
   "ins.col.topic": "Topic",
@@ -540,10 +584,12 @@ export const en = {
   "ins.chip.recheck": "{n} need a recheck",
   "board.dropTo": "Drop to move to {column}",
   "board.saving": "Saving…",
-  "board.readOnly": "This host is read-only. Turn on write for {host} in Settings › Hosts to move tickets.",
+  "board.readOnly":
+    "This host is read-only. Turn on write for {host} in Settings › Hosts to move tickets.",
   "common.edit": "Edit",
   "settings.tabs.agent": "Agent context",
-  "conn.intro": "Where seamdeck gets work items from. A connection stores the name of the token variable, never the token; signing in with the platform CLI needs no secret at all.",
+  "conn.intro":
+    "Where seamdeck gets work items from. A connection stores the name of the token variable, never the token; signing in with the platform CLI needs no secret at all.",
   "conn.signsInWith": "Signs in with",
   "conn.via.cliPre": "The signed-in",
   "conn.via.cliPost": "CLI",
@@ -553,10 +599,12 @@ export const en = {
   "conn.nViews": "{n} views",
   "conn.fix.cli": "The {cli} CLI is not signed in, or cannot reach this host.",
   "conn.fix.token": "{env} is not set, or the token is not valid here.",
-  "conn.fix.where": "Fix it in the shell that starts the host, then test again. This screen never reads the value.",
+  "conn.fix.where":
+    "Fix it in the shell that starts the host, then test again. This screen never reads the value.",
   "conn.testAgain": "Test again",
   "conn.editNamed": "Edit {name}",
-  "view.intro": "Saved views are the sidebar: one connection, one kind, one place, one filter each. Stored in work.json, which never holds a token.",
+  "view.intro":
+    "Saved views are the sidebar: one connection, one kind, one place, one filter each. Stored in work.json, which never holds a token.",
   "view.where": "Where",
   "view.actions": "Actions",
   "view.place.team": "team",
@@ -587,21 +635,28 @@ export const en = {
   "hosts.surface.tools": "agent tools",
   "hosts.surface.terminal": "commands",
   "hosts.surfaces": "Shows in",
-  "hosts.write.long": "Move tickets, edit, comment, approve, retry pipelines, merge. Merging always asks; never auto-merge.",
+  "hosts.write.long":
+    "Move tickets, edit, comment, approve, retry pipelines, merge. Merging always asks; never auto-merge.",
   "hosts.insightDelete.long": "Off by default. Insight is read-only otherwise.",
   "hosts.confirm.writeTitle": "Let {host} change tickets?",
   "hosts.confirm.deleteTitle": "Let {host} delete insight files?",
   "agent.lead.pre": "seamdeck only reads and writes",
-  "agent.lead.post": "in your repo. It stores nothing about you or how you work; that stays in your harness's own memory.",
+  "agent.lead.post":
+    "in your repo. It stores nothing about you or how you work; that stays in your harness's own memory.",
   "agent.tools": "What an agent can do with it",
   "agent.asks": "Your host still asks before a write tool runs",
-  "agent.tool.context": "Returns the brief, decisions in force, open items and a check summary for the topic that matches the branch. Every line carries its source.",
-  "agent.tool.decision": "Appends a decision to the topic, with who, when and the sources. Replaces an older one only by superseding it.",
-  "agent.tool.check": "Updates one check: status, evidence and commit. Cannot write a QC verdict.",
+  "agent.tool.context":
+    "Returns the brief, decisions in force, open items and a check summary for the topic that matches the branch. Every line carries its source.",
+  "agent.tool.decision":
+    "Appends a decision to the topic, with who, when and the sources. Replaces an older one only by superseding it.",
+  "agent.tool.check":
+    "Updates one check: status, evidence and commit. Cannot write a QC verdict.",
   "agent.reads": "Reads",
   "agent.writes": "Writes docs/insights/",
-  "agent.paste": "Paste this into {name}'s MCP settings, then start a new session. No token needed: the server only touches the repo it starts in.",
-  "agent.codexPlugin": "The seamdeck Codex plugin already registers this server. Paste it by hand only without the plugin.",
+  "agent.paste":
+    "Paste this into {name}'s MCP settings, then start a new session. No token needed: the server only touches the repo it starts in.",
+  "agent.codexPlugin":
+    "The seamdeck Codex plugin already registers this server. Paste it by hand only without the plugin.",
   "agent.copy": "Copy MCP config",
   "agent.copiedShort": "Copied",
   "agent.copied": "MCP config for {name} copied.",
@@ -613,8 +668,10 @@ export const en = {
   "about.config": "Settings",
   "about.configLine": "{c} connections, {v} views",
   "about.platforms": "Sign-in",
-  "view.columns.hintPick": "Optional. Labels that act as statuses, left to right on the board. Drag to reorder.",
-  "view.columns.noLabels": "Could not read labels for this place; type a label name and press Enter.",
+  "view.columns.hintPick":
+    "Optional. Labels that act as statuses, left to right on the board. Drag to reorder.",
+  "view.columns.noLabels":
+    "Could not read labels for this place; type a label name and press Enter.",
   "view.columns.order": "Column order",
   "view.columns.none": "No columns: the board shows Open and Closed.",
   "view.columns.unknown": "not in tracker",
@@ -627,9 +684,12 @@ export const en = {
   "files.pick": "Choose folder…",
   "files.reset": "Use default",
   "files.ask": "Ask where to save each time",
-  "files.askOn": "The save dialog opens in this folder and remembers the folder you pick.",
-  "files.askOff": "Files go straight to this folder; a name already taken gets (1), (2)…",
-  "files.noDialog": "No file dialog on this machine: files go straight to the folder above.",
+  "files.askOn":
+    "The save dialog opens in this folder and remembers the folder you pick.",
+  "files.askOff":
+    "Files go straight to this folder; a name already taken gets (1), (2)…",
+  "files.noDialog":
+    "No file dialog on this machine: files go straight to the folder above.",
   "files.saved": "Download settings saved.",
   "img.saveTitle": "Save image",
   "img.saveAs": "Save as…",
@@ -656,7 +716,8 @@ export const en = {
   "view.whoHint.all.issues": "Every issue in this place.",
   "view.whoHint.all.mrs": "Every open merge request in this place.",
   "view.members.idle": "Choose {place} first to get suggestions.",
-  "view.members.hintPick": "Members of {place}. Enter, comma or a click adds one; Backspace removes the last.",
+  "view.members.hintPick":
+    "Members of {place}. Enter, comma or a click adds one; Backspace removes the last.",
   "view.kind.mrs.github": "Pull request",
   "view.kind.pipelines.github": "Actions run",
   "react.pick": "Add reaction",
@@ -669,13 +730,16 @@ export const en = {
   "composer.uploadingN": "Uploading {n}…",
   "composer.uploadFailed": "Image not attached: {message}",
   "composer.noUpload": "This tracker cannot take images in comments.",
-  "composer.noUpload.github": "GitHub has no API for comment images: paste an image link instead.",
+  "composer.noUpload.github":
+    "GitHub has no API for comment images: paste an image link instead.",
   "note.copyLink": "Copy link",
+  "note.system": "System event",
   "note.linkCopied": "Link copied",
   "note.edit": "Edit",
   "note.delete": "Delete",
   "note.deleteTitle": "Delete this comment?",
-  "note.deleteBody": "It is removed from the tracker for everyone. This cannot be undone.",
+  "note.deleteBody":
+    "It is removed from the tracker for everyone. This cannot be undone.",
   "note.deleted": "Comment deleted",
   "note.reply": "Reply",
   "note.replied": "Reply posted",
@@ -688,7 +752,8 @@ export const en = {
   "mr.field.draft": "Draft (not ready to merge)",
   "mr.field.target": "Target branch",
   "diff.commentLine": "Comment on line {line}",
-  "task.changed": "The checklist changed on the server; it was reloaded, tick again.",
+  "task.changed":
+    "The checklist changed on the server; it was reloaded, tick again.",
   "review.open": "Review",
   "review.summary": "Review summary (optional for approve / request changes)",
   "review.verdict": "Verdict",
@@ -734,17 +799,20 @@ export const en = {
   "gate.noTopic": "Gate: {reason}",
   "gate.unavailable": "Gate could not run here: {message}",
   "gate.export": "Copy check table",
-  "gate.exportHint": "Markdown table of the topic's checks, to paste in the MR description",
+  "gate.exportHint":
+    "Markdown table of the topic's checks, to paste in the MR description",
   "ship.button": "Ship with agent",
   "ship.hint": "Puts a brief for this issue in the chat box; you send it.",
   "ship.added": "Brief added to the chat box. Review it, then send.",
   "ship.copied": "Brief copied; paste it to your agent.",
   "hand.send": "Send to chat",
   "hand.sendTitle": "Send this to the chat?",
-  "hand.sendBody": "This app cannot just fill the chat box. Confirming sends the text below as your next message.",
+  "hand.sendBody":
+    "This app cannot just fill the chat box. Confirming sends the text below as your next message.",
   "hand.sent": "Sent to the chat.",
   "hand.sentCopied": "Could not send to the chat; copied the text instead.",
-  "ship.hintSend": "Sends a brief for this issue to the chat, after you confirm.",
+  "ship.hintSend":
+    "Sends a brief for this issue to the chat, after you confirm.",
   "ship.hintCopy": "Copies a brief for this issue; paste it to your agent.",
   "os.errorTitle": "seamdeck: something went wrong",
 } as const;

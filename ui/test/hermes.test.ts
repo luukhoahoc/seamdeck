@@ -17,7 +17,7 @@ describe("Hermes HostPort", () => {
   it("forwards JSON-RPC; project and locale are supplied by the host", async () => {
     const sdk = bridge();
     const port = hermesHost(sdk);
-    expect(port.capabilities).toEqual({ surfaces: ["page"], composer: "insert" });
+    expect(port.capabilities).toEqual({ surfaces: ["page"], composer: "insert", projectPicker: true });
     expect(port.project()).toBe("/fixture/repo");
     expect(port.locale()).toBe("vi-VN");
     await expect(port.invoke("ping")).resolves.toEqual({ host: "hermes" });

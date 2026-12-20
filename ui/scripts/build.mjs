@@ -87,7 +87,7 @@ await build({
 });
 const entry = await readFile(`${root}../hosts/hermes/plugin_api.py`, "utf8");
 await mkdir(`${hermes}/dashboard`, { recursive: true });
-await writeFile(`${hermes}/plugin.yaml`, "name: seamdeck\nversion: 0.5.4\ndescription: Work and Insight backed by the local Seamdeck daemon\n");
+await writeFile(`${hermes}/plugin.yaml`, "name: seamdeck\nversion: 0.5.5\ndescription: Work and Insight backed by the local Seamdeck daemon\n");
 await writeFile(`${hermes}/__init__.py`, '"""Seamdeck Hermes plugin entrypoint."""\n\n\ndef register(ctx) -> None:\n    """Expose Seamdeck through its dashboard API and desktop contribution."""\n    return None\n');
 await writeFile(`${hermes}/dashboard/manifest.json`, JSON.stringify({ name: "seamdeck", api: "plugin_api.py" }) + "\n");
 // FastAPI is supplied by Hermes, not a runtime dependency of the repository's shim.

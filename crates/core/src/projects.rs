@@ -92,6 +92,60 @@ pub fn discover(home: &Path) -> Vec<Found> {
     rows
 }
 
+/// Find nested Insight roots only on explicit request. Never descend through links or build trees.
+pub fn nested(root: &Path) -> (Vec<PathBuf>, bool) {
+    const LIMIT: usize = 12_000;
+    let mut queue = std::collections::VecDeque::from([root.to_owned()]);
+    let mut found = Vec::new();
+    let mut partial = false;
+    let mut budget = LIMIT;
+    while let Some(path) = queue.pop_front() {
+        if matches!(
+            crate::scan::real_dir_below(&path, Path::new(INSIGHTS)),
+            Ok(true)
+        ) && count_topics(&path).is_some_and(|n| n > 0)
+        {
+            if found.len() == MAX_ROWS {
+                return (found, true);
+            }
+            found.push(path.clone());
+        }
+        let Ok(entries) = fs::read_dir(&path) else {
+            partial = true;
+            continue;
+        };
+        let mut children = Vec::new();
+        for entry in entries {
+            let Ok(entry) = entry else {
+                partial = true;
+                continue;
+            };
+            let name = entry.file_name();
+            let label = name.to_string_lossy();
+            if label.starts_with('.')
+                || matches!(
+                    label.as_ref(),
+                    "node_modules" | "target" | "dist" | "vendor" | "build"
+                )
+                || (label == "insights" && path.ends_with("docs"))
+            {
+                continue;
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                if budget == 0 {
+                    partial = true;
+                    break;
+                }
+                budget -= 1;
+                children.push(entry.path());
+            }
+        }
+        children.sort();
+        queue.extend(children);
+    }
+    (found, partial)
+}
+
 fn merge(into: &mut Vec<&'static str>, more: &[&'static str]) {
     for s in more {
         if !into.contains(s) {
@@ -254,6 +308,18 @@ mod tests {
             fs::write(p.join(INSIGHTS).join(t).join("insight.json"), "{}").unwrap();
         }
         p
+    }
+
+    #[test]
+    fn nested_includes_parent_and_deep_children_without_following_links() {
+        let (_temp, home) = fixture();
+        let parent = repo(&home, "suite", &["one"]);
+        let child = repo(&parent, "group/packages/child", &["one"]);
+        repo(&parent, "node_modules/ignored", &["ignored"]);
+        repo(&parent, "empty", &[]);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&home, child.join("loop")).unwrap();
+        assert_eq!(nested(&parent), (vec![parent, child], false));
     }
 
     fn fixture() -> (tempfile::TempDir, PathBuf) {

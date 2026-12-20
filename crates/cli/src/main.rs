@@ -7,7 +7,9 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use seamdeck_core::context::{self, Selector};
 use seamdeck_core::work::config;
-use seamdeck_core::{against, codemap, export, gate, prompt, rpc, scan, schema};
+use seamdeck_core::{
+    accounts, against, codemap, export, gate, ladder, prompt, rpc, scan, schema, verify,
+};
 
 /// Exit codes: 0 ok (warnings allowed), 1 validation errors found, 2 usage or environment error.
 /// Warnings go to stderr and never change the exit code.
@@ -186,6 +188,65 @@ enum Command {
         #[arg(long, value_name = "on|off", value_parser = on_off)]
         insight_delete: Option<bool>,
     },
+    /// Where a commit stands: branches and release tags that contain it.
+    Ladder {
+        /// Commit, branch or tag to resolve.
+        rev: String,
+        /// Repo path (default: current).
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+    },
+    /// Run one guard and keep a receipt for the commit it ran on.
+    Verify {
+        /// Shell command to run.
+        run: String,
+        /// Topic id (its folder under docs/insights/).
+        #[arg(long)]
+        topic: String,
+        /// Comma-separated globs the guard covers (default: *).
+        #[arg(long, value_delimiter = ',', default_value = "*")]
+        covers: Vec<String>,
+        /// lite or full (recorded for display; it does not decide the verdict).
+        #[arg(long, default_value = "lite")]
+        mode: String,
+        /// Check this receipt belongs to (CHK-<TOPIC>-NN).
+        #[arg(long)]
+        check: Option<String>,
+        /// Stable source id (default: cli).
+        #[arg(long, default_value = "cli")]
+        source: String,
+        /// Stable run id (default: hash of command/scope/check/commit).
+        #[arg(long)]
+        run_id: Option<String>,
+        /// Evidence URL(s), comma-separated. Missing is allowed; gate flags it.
+        #[arg(long, value_delimiter = ',')]
+        evidence: Vec<String>,
+    },
+    /// List a topic's guard receipts and whether each is stale.
+    Guards {
+        #[arg(long)]
+        topic: String,
+    },
+    /// Import offline evidence records (JSONL, seamdeck.evidence/1) into guard.json.
+    /// Runs no command and changes no branch; duplicates are skipped.
+    Evidence {
+        #[arg(long)]
+        topic: String,
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+    },
+    /// List the shared test-account pool. No secrets are read or printed.
+    Accounts {
+        /// Filter by environment: uat, staging or prod.
+        #[arg(long)]
+        env: Option<String>,
+        /// Filter by project (GitLab group/project).
+        #[arg(long)]
+        project: Option<String>,
+        /// Pool file (default: ~/.config/seamdeck/accounts.json).
+        #[arg(long)]
+        pool: Option<PathBuf>,
+    },
 }
 
 /// Which topic: by id, by tracker ref, or by branch (default: the current branch).
@@ -290,6 +351,89 @@ fn main() -> ExitCode {
             branch,
             mode,
         } => run_prompt(reference, url, title, branch, &mode),
+        Command::Ladder { rev, repo } => match ladder::report(&repo, &rev) {
+            Ok(v) => {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                ExitCode::SUCCESS
+            }
+            Err(e) => usage_error(&format!("ladder: {}", e.message())),
+        },
+        Command::Verify {
+            run,
+            topic,
+            covers,
+            mode,
+            check,
+            source,
+            run_id,
+            evidence,
+        } => {
+            let repo = match here() {
+                Ok(p) => p,
+                Err(c) => return c,
+            };
+            match verify::record(
+                &repo,
+                &verify::Request {
+                    topic,
+                    run,
+                    covers,
+                    mode,
+                    check,
+                    source,
+                    run_id: run_id.unwrap_or_default(),
+                    evidence,
+                },
+            ) {
+                Ok(v) => {
+                    println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => usage_error(&format!("verify: {}", e.message())),
+            }
+        }
+        Command::Guards { topic } => {
+            let repo = match here() {
+                Ok(p) => p,
+                Err(c) => return c,
+            };
+            match verify::list(&repo, &topic) {
+                Ok(v) => {
+                    println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => usage_error(&format!("guards: {}", e.message())),
+            }
+        }
+        Command::Evidence { topic, file } => {
+            let repo = match here() {
+                Ok(p) => p,
+                Err(c) => return c,
+            };
+            match verify::import(&repo, &topic, &file) {
+                Ok(v) => {
+                    println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => data_error(&format!("evidence import: {}", e.message())),
+            }
+        }
+        Command::Accounts { env, project, pool } => {
+            let path = pool.unwrap_or_else(|| {
+                let mut p = std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_default();
+                p.push(".config/seamdeck/accounts.json");
+                p
+            });
+            match accounts::list(&path, env.as_deref(), project.as_deref()) {
+                Ok(v) => {
+                    println!("{}", serde_json::to_string_pretty(&v).unwrap());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => usage_error(&format!("accounts: {}", e.message())),
+            }
+        }
     }
 }
 
@@ -384,6 +528,15 @@ fn print_gate(r: &serde_json::Value) {
             }
             println!("    fix: {}", v["fix"].as_str().unwrap_or(""));
         }
+    }
+    for r in list("rerun") {
+        println!(
+            "  rerun {} [{}] {}\n    {}",
+            r["check"].as_str().unwrap_or("?"),
+            r["rule"].as_str().unwrap_or(""),
+            r["reason"].as_str().unwrap_or(""),
+            r["command"].as_str().unwrap_or("")
+        );
     }
     println!(
         "{}: {} violation(s), {} warning(s)",
@@ -788,6 +941,11 @@ fn display(p: &Option<PathBuf>) -> String {
 fn usage_error(msg: &str) -> ExitCode {
     eprintln!("seamdeck: {msg}");
     ExitCode::from(2)
+}
+
+fn data_error(msg: &str) -> ExitCode {
+    eprintln!("seamdeck: {msg}");
+    ExitCode::from(1)
 }
 
 /// Percent-encode a path for the URL fragment (unreserved characters and `/` stay).

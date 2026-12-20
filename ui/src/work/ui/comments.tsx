@@ -92,6 +92,7 @@ export function NoteActions({ th, n }: { th: Thread; n: Note }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!ctx) return null;
+  if (n.kind === "system") return null; // an event, not something you edit, delete or link to
   const link = ctx.ops.link(ctx.item, n);
   const mine = ctx.write && ctx.ops.mine(n, ctx.me);
   const canEdit = mine && ctx.ops.canEdit(n);
@@ -167,6 +168,13 @@ export function NoteBody({ th, n, base, fallback }: { th: Thread; n: Note; base?
           if (await run(() => ctx.ops.edit(ctx.item, th, n, body), t("drawer.saved"))) setEditing(null);
         }}
       />
+    );
+  if (n.kind === "system")
+    return (
+      <div className="sd-note sd-note-system">
+        <span className="sd-pill sd-tone-idle">{t("note.system")}</span>
+        <Markdown text={n.body} base={base} onLink={(u) => host.openUrl(u, true)} />
+      </div>
     );
   const canTick = ctx.write && ctx.ops.mine(n, ctx.me) && ctx.ops.canEdit(n);
   const items = canTick ? taskItems(n.body) : [];

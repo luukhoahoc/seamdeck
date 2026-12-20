@@ -109,6 +109,7 @@ pub fn read(project: &Path) -> Result<Value, WorkError> {
             .map(|d| diag_json(project, d))
             .collect();
         let (diagrams, more) = list_diagrams(file.parent().unwrap_or(project));
+        let (charts, more_charts) = list_charts(file.parent().unwrap_or(project));
         topics.push(json!({
             "file": rel(project, file),
             "dir": rel(project, file.parent().unwrap_or(project)),
@@ -116,6 +117,8 @@ pub fn read(project: &Path) -> Result<Value, WorkError> {
             "warnings": warnings,
             "diagrams": diagrams,
             "diagramsOmitted": more,
+            "charts": charts,
+            "chartsOmitted": more_charts,
         }));
     }
     for file in files.iter().filter(|f| !valid.contains(f)) {
@@ -131,13 +134,12 @@ pub fn read(project: &Path) -> Result<Value, WorkError> {
     Ok(json!({"root": DEFAULT_ROOT, "topics": topics, "errors": errors}))
 }
 
-/// Diagram file names of one topic dir, sorted; how many more were left out (BR-I03).
-fn list_diagrams(topic_dir: &Path) -> (Vec<String>, usize) {
-    let dir = topic_dir.join("diagrams");
-    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+/// Chart file names of one topic dir, sorted; how many more were left out (BR-I03).
+fn list_chart_dir(dir: &Path) -> (Vec<String>, usize) {
+    if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
         return (Vec::new(), 0);
     }
-    let Ok(entries) = fs::read_dir(&dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return (Vec::new(), 0);
     };
     let mut names: Vec<String> = entries
@@ -152,6 +154,15 @@ fn list_diagrams(topic_dir: &Path) -> (Vec<String>, usize) {
     (names, more)
 }
 
+fn list_diagrams(topic_dir: &Path) -> (Vec<String>, usize) {
+    list_chart_dir(&topic_dir.join("diagrams"))
+}
+
+/// Chart file names of one topic dir, sorted; how many more were left out.
+fn list_charts(topic_dir: &Path) -> (Vec<String>, usize) {
+    list_chart_dir(&topic_dir.join("charts"))
+}
+
 fn diagram_kind(name: &str) -> Option<&'static str> {
     let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
     DIAGRAM_EXTENSIONS.iter().find(|e| **e == ext).copied()
@@ -163,6 +174,7 @@ pub(crate) fn topic_path(
     project: &Path,
     path: &str,
     diagrams_ok: bool,
+    charts_ok: bool,
 ) -> Result<PathBuf, WorkError> {
     let parts: Vec<&str> = path.split('/').collect();
     let plain = Path::new(path)
@@ -171,11 +183,12 @@ pub(crate) fn topic_path(
     let shape_ok = match parts.as_slice() {
         [_, f] => *f == INSIGHT_FILE,
         [_, "diagrams", f] => diagrams_ok && diagram_kind(f).is_some(),
+        [_, "charts", f] => charts_ok && diagram_kind(f).is_some(),
         _ => false,
     };
     if !plain || path.contains('\\') || !shape_ok {
-        let allowed = if diagrams_ok {
-            "<topic>/insight.json or <topic>/diagrams/<file>"
+        let allowed = if diagrams_ok || charts_ok {
+            "<topic>/insight.json, <topic>/diagrams/<file> or <topic>/charts/<file>"
         } else {
             "<topic>/insight.json"
         };
@@ -201,7 +214,7 @@ pub(crate) fn topic_path(
 
 /// `insight.file {project, path}`: one topic file. Text as `text`, PNG as `base64`.
 pub fn file(project: &Path, path: &str) -> Result<Value, WorkError> {
-    let p = topic_path(project, path, true)?;
+    let p = topic_path(project, path, true, true)?;
     let bytes = scan::read_limited(&p).map_err(|e| WorkError::Failed(format!("{path}: {e}")))?;
     let kind = if path.ends_with(INSIGHT_FILE) {
         "json"
@@ -219,6 +232,49 @@ pub fn file(project: &Path, path: &str) -> Result<Value, WorkError> {
 }
 
 /// `insight.forRef {project, ref}`: topics whose `refs` name this issue/MR (BR-N09).
+/// One key for a ref so an issue/MR URL and its `group/project#12` spelling compare equal.
+/// Only the path after the host is normalised and the project path is kept, so two projects
+/// with the same number do not collide. A bare `#12` or `proj!5` stays as it is: without the
+/// project it cannot be told apart from another repo's number.
+fn ref_key(r: &str) -> String {
+    const MR: &str = "-/merge_requests/";
+    const ISSUE: &str = "-/issues/";
+    let s = r.trim();
+    let path = match s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+    {
+        Some(rest) => match rest.find('/') {
+            Some(i) => &rest[i + 1..],
+            None => return s.to_string(),
+        },
+        None => s,
+    };
+    let (kind, marker, rest, base) = if let Some(i) = path.find(MR) {
+        ("mr", "!", &path[i + MR.len()..], &path[..i])
+    } else if let Some(i) = path.find(ISSUE) {
+        ("issue", "#", &path[i + ISSUE.len()..], &path[..i])
+    } else {
+        return s.to_string();
+    };
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    let num = &rest[..end];
+    if num.is_empty() {
+        return s.to_string();
+    }
+    let base = base.trim_end_matches('/');
+    if base.is_empty() {
+        return format!("{kind}{marker}{num}");
+    }
+    format!("{base}{marker}{num}")
+}
+
+fn refs_equal(a: &str, b: &str) -> bool {
+    a == b || ref_key(a) == ref_key(b)
+}
+
 pub fn for_ref(project: &Path, reference: &str) -> Result<Value, WorkError> {
     let all = read(project)?;
     let hits: Vec<Value> = all["topics"]
@@ -226,9 +282,10 @@ pub fn for_ref(project: &Path, reference: &str) -> Result<Value, WorkError> {
         .into_iter()
         .flatten()
         .filter(|t| {
-            t["insight"]["refs"]
-                .as_array()
-                .is_some_and(|r| r.iter().any(|x| x == reference))
+            t["insight"]["refs"].as_array().is_some_and(|r| {
+                r.iter()
+                    .any(|x| refs_equal(x.as_str().unwrap_or(""), reference))
+            })
         })
         .cloned()
         .collect();
@@ -246,9 +303,12 @@ pub fn coverage(project: &Path, refs: &[String], files: &[String]) -> Result<Val
         .into_iter()
         .flatten()
         .filter(|t| {
-            t["insight"]["refs"]
-                .as_array()
-                .is_some_and(|r| r.iter().any(|x| refs.iter().any(|q| x == q.as_str())))
+            t["insight"]["refs"].as_array().is_some_and(|r| {
+                r.iter().any(|x| {
+                    refs.iter()
+                        .any(|q| refs_equal(x.as_str().unwrap_or(""), q.as_str()))
+                })
+            })
         })
         .collect();
     let mut rules: Vec<(String, globset::GlobSet)> = Vec::new();
@@ -302,7 +362,7 @@ pub fn delete(project: &Path, path: &str, allowed: bool) -> Result<Value, WorkEr
                 .into(),
         ));
     }
-    let p = topic_path(project, path, false)?;
+    let p = topic_path(project, path, false, false)?;
     fs::remove_file(&p).map_err(|e| WorkError::Failed(format!("{path}: {e}")))?;
     Ok(json!({"deleted": path}))
 }

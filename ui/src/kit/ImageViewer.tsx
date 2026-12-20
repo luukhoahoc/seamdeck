@@ -24,6 +24,12 @@ const TOOLS: Array<[Tool, typeof Pencil]> = [
   ["text", Type],
 ];
 
+/** Keys that switch the tool without touching the mouse. */
+const TOOL_KEYS: Record<string, Tool> = { v: "view", p: "pen", a: "arrow", r: "rect", h: "mark", t: "text" };
+
+/** Letters shown next to each tool, so the shortcuts are discoverable. */
+const LETTERS: Record<Tool, string> = { view: "V", pen: "P", arrow: "A", rect: "R", mark: "H", text: "T" };
+
 /**
  * An image from a ticket, inside the plugin (no browser tab): zoom, light annotation drawn on top
  * (pen, arrow, box, highlight, text), then copy or download the result. The image is a data: URL,
@@ -53,6 +59,7 @@ export function ImageViewer(props: { src: string; alt: string; href: string | nu
   };
   const [typing, setTyping] = useState<{ at: Pt; s: string } | null>(null);
   const { onClose } = props;
+  const toolLabel = (k: Tool): string => `${t(`img.tool.${k}`)} (${LETTERS[k]})`;
 
   useEffect(() => {
     const d = ref.current;
@@ -205,6 +212,12 @@ export function ImageViewer(props: { src: string; alt: string; href: string | nu
         e.preventDefault();
         // Ctrl+Shift+S: always ask where.
         void download(e.shiftKey ? true : undefined);
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const next = TOOL_KEYS[e.key.toLowerCase()];
+        if (next) {
+          e.preventDefault();
+          setTool(next);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
@@ -279,7 +292,7 @@ export function ImageViewer(props: { src: string; alt: string; href: string | nu
           <div className="sd-imgview-bar" role="toolbar" aria-label={t("img.actions")}>
             <div className="sd-seg" role="group" aria-label={t("img.tools")}>
               {TOOLS.map(([k, Icon]) => (
-                <button key={k} type="button" aria-pressed={tool === k} title={t(`img.tool.${k}`)} aria-label={t(`img.tool.${k}`)} onClick={() => setTool(k)}>
+                <button key={k} type="button" aria-pressed={tool === k} title={toolLabel(k)} aria-label={t(`img.tool.${k}`)} onClick={() => setTool(k)}>
                   <Icon className="sd-icon" />
                 </button>
               ))}

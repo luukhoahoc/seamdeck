@@ -11,6 +11,11 @@ pub fn to_canonical_string(doc: &Insight) -> String {
     sorted_pretty(value)
 }
 
+/// Canonical text for any JSON value (sorted keys, 2-space indent, trailing newline).
+pub fn to_sorted_string(value: Value) -> String {
+    sorted_pretty(value)
+}
+
 /// Pretty-print with sorted keys regardless of how `serde_json` was feature-unified.
 pub(crate) fn sorted_pretty(value: Value) -> String {
     let mut s = serde_json::to_string_pretty(&sort_keys(value)).expect("Value always serializes");

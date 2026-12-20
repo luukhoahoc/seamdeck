@@ -1,7 +1,27 @@
 import type { Connection } from "@schema/Connection";
 import type { View } from "@schema/View";
-import { ChevronDown, CircleAlert, CircleDot, ExternalLink, GitPullRequest, Pencil, Plus, RefreshCw, Search, Settings2, Workflow, type LucideIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronDown,
+  CircleAlert,
+  CircleDot,
+  ExternalLink,
+  GitPullRequest,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useHost } from "../../host/context";
 import { CoreError } from "../../host/port";
 import { useT, uiLocale } from "../../i18n";
@@ -11,7 +31,15 @@ import { columnMeta } from "../board";
 import { MarkdownContext } from "../../kit/Markdown";
 import { labelColors, people, uploadLoader } from "../extra";
 import { ConflictError, type Ticket, issueClient } from "../issues";
-import { FRESH_MS, type Loaded, cachedList, hasBadge, loadItems, needsOneProject, rememberList } from "../load";
+import {
+  FRESH_MS,
+  type Loaded,
+  cachedList,
+  hasBadge,
+  loadItems,
+  needsOneProject,
+  rememberList,
+} from "../load";
 import { type Issue, readIssue, readMr, trackerUrl } from "../model";
 import { bodySubject, reactionClient } from "../reactions";
 import { commentOps } from "../comments";
@@ -23,12 +51,23 @@ import { useProject } from "../../insight/InsightPage";
 import { proofIndex } from "../../insight/ProofChip";
 import { insightApi } from "../../insight/model";
 import { type TopicSummary, useOverview } from "../../insight/overview";
+import { refKey } from "../../insight/model";
 import { IssueDrawer } from "./IssueDrawer";
 import { MrDrawer, PipelineDrawer } from "./ReviewDrawers";
 import { DetailMode, errText } from "./drawer";
-import { IssuesView, MrsView, type Params, PipelinesView, type SetParams } from "./views";
+import {
+  IssuesView,
+  MrsView,
+  type Params,
+  PipelinesView,
+  type SetParams,
+} from "./views";
 
-export const KIND_ICON: Record<View["kind"], LucideIcon> = { issues: CircleDot, mrs: GitPullRequest, pipelines: Workflow };
+export const KIND_ICON: Record<View["kind"], LucideIcon> = {
+  issues: CircleDot,
+  mrs: GitPullRequest,
+  pipelines: Workflow,
+};
 
 /** Refresh the view on screen every two minutes while the page is visible. */
 const EVERY = 120_000;
@@ -59,24 +98,39 @@ export function WorkView(props: {
   const targetKey = JSON.stringify(props.target);
   const target = useMemo(() => props.target, [targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const run = useMemo(() => runner(host), [host]);
-  const md = useMemo(() => ({ loadImage: uploadLoader(target, host) }), [target, host]);
+  const md = useMemo(
+    () => ({ loadImage: uploadLoader(target, host) }),
+    [target, host],
+  );
   // Proof chips on rows and cards come from the sidebar's topic summary: no read per row.
   const [project] = useProject();
   const ov = useOverview(host, project);
   const proofs = useMemo(() => proofIndex(ov?.topics), [ov]);
-  const issueProof = useCallback((x: Issue) => firstHit(proofs, issueRefs(x)), [proofs]);
+  const issueProof = useCallback(
+    (x: Issue) => firstHit(proofs, issueRefs(x)),
+    [proofs],
+  );
   const mrProof = useCallback((m: Mr) => firstHit(proofs, mrRefs(m)), [proofs]);
   const issues = useMemo(() => issueClient(target, run), [target, run]);
   const review = useMemo(() => reviewClient(target, run), [target, run]);
   const reactions = useMemo(() => reactionClient(target, run), [target, run]);
   const comments = useMemo(() => commentOps(target, run), [target, run]);
-  const loadPeople = useMemo(() => (q: string) => people(target, run, q), [target, run]);
+  const loadPeople = useMemo(
+    () => (q: string) => people(target, run, q),
+    [target, run],
+  );
   const peopleKey = `${target.connId}|${target.project}`;
   const uploadFor = useMemo(() => uploaderFor(host, target), [host, target]);
-  const noUpload = target.platform === "github" ? t("composer.noUpload.github") : undefined;
-  const [data, setData] = useState<Loaded | null>(() => cachedList(view.id, target)?.data ?? null);
+  const noUpload =
+    target.platform === "github" ? t("composer.noUpload.github") : undefined;
+  const [data, setData] = useState<Loaded | null>(
+    () => cachedList(view.id, target)?.data ?? null,
+  );
   const [at, setAt] = useState(() => cachedList(view.id, target)?.at ?? 0);
-  const [error, setError] = useState<{ text: string; unauthorized: boolean } | null>(null);
+  const [error, setError] = useState<{
+    text: string;
+    unauthorized: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [colors, setColors] = useState<Map<string, string>>(new Map());
@@ -89,14 +143,25 @@ export function WorkView(props: {
     const my = ++seq.current;
     setLoading(true);
     try {
-      const d = view.kind === "issues" ? await (async () => ({ kind: "issues" as const, items: await issues.list(), columns: issues.columns() }))() : await loadItems(target, run);
+      const d =
+        view.kind === "issues"
+          ? await (async () => ({
+              kind: "issues" as const,
+              items: await issues.list(),
+              columns: issues.columns(),
+            }))()
+          : await loadItems(target, run);
       if (my !== seq.current) return;
       const c = rememberList(view.id, target, d);
       setData(c.data);
       setAt(c.at);
       setError(null);
     } catch (e) {
-      if (my === seq.current) setError({ text: errText(e), unauthorized: e instanceof CoreError && e.kind === "Unauthorized" });
+      if (my === seq.current)
+        setError({
+          text: errText(e),
+          unauthorized: e instanceof CoreError && e.kind === "Unauthorized",
+        });
     } finally {
       if (my === seq.current) setLoading(false);
     }
@@ -109,7 +174,10 @@ export function WorkView(props: {
     setAt(c?.at ?? 0);
     setError(null);
     if (!c || Date.now() - c.at > FRESH_MS) void load();
-    const h = setInterval(() => document.visibilityState === "visible" && void load(), EVERY);
+    const h = setInterval(
+      () => document.visibilityState === "visible" && void load(),
+      EVERY,
+    );
     return () => clearInterval(h);
   }, [load]);
 
@@ -153,30 +221,59 @@ export function WorkView(props: {
   const [q, setQ] = useState(params.get("q") ?? "");
   useEffect(() => setQ(params.get("q") ?? ""), [view.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const h = setTimeout(() => q !== (params.get("q") ?? "") && setParams({ q: q || null }, true), 200);
+    const h = setTimeout(
+      () => q !== (params.get("q") ?? "") && setParams({ q: q || null }, true),
+      200,
+    );
     return () => clearTimeout(h);
   }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── items for display ──
   const issueItems = useMemo<Issue[]>(
-    () => (data?.kind === "issues" ? data.items.map((x) => readIssue(x, target.platform, (c) => columnMeta(c).label)) : []),
+    () =>
+      data?.kind === "issues"
+        ? data.items.map((x) =>
+            readIssue(x, target.platform, (c) => columnMeta(c).label),
+          )
+        : [],
     [data, target.platform],
   );
-  const mrItems = useMemo(() => (data?.kind === "mrs" ? data.items.map(readMr) : []), [data]);
-  const showRepo = target.scope === "group" || new Set(issueItems.map((i) => i.repo)).size > 1;
+  const mrItems = useMemo(
+    () => (data?.kind === "mrs" ? data.items.map(readMr) : []),
+    [data],
+  );
+  const showRepo =
+    target.scope === "group" || new Set(issueItems.map((i) => i.repo)).size > 1;
 
   type Item = Ticket | Mr | Pipeline;
-  const replace = (x: Item) => setData((d) => (d ? ({ ...d, items: (d.items as Item[]).map((y) => (y.id === x.id ? x : y)) } as Loaded) : d));
+  const replace = (x: Item) =>
+    setData((d) =>
+      d
+        ? ({
+            ...d,
+            items: (d.items as Item[]).map((y) => (y.id === x.id ? x : y)),
+          } as Loaded)
+        : d,
+    );
 
   const move = async (x: Ticket, column: string) => {
     setBusy((b) => new Set(b).add(x.id));
     try {
       const moved = await issues.move(x, column);
       replace(moved);
-      notify(t("board.moved", { key: x.key, column: columnMeta(column).label }));
+      notify(
+        t("board.moved", { key: x.key, column: columnMeta(column).label }),
+      );
     } catch (e) {
       if (e instanceof ConflictError) replace(e.latest);
-      notify(t("board.moveFailed", { key: x.key, message: e instanceof ConflictError ? t("drawer.conflict") : errText(e) }), "error");
+      notify(
+        t("board.moveFailed", {
+          key: x.key,
+          message:
+            e instanceof ConflictError ? t("drawer.conflict") : errText(e),
+        }),
+        "error",
+      );
     } finally {
       setBusy((b) => {
         const n = new Set(b);
@@ -187,16 +284,32 @@ export function WorkView(props: {
   };
 
   const openId = params.get("open");
-  const open = useCallback((id: string | null) => setParams({ open: id }), [setParams]);
+  const open = useCallback(
+    (id: string | null) => setParams({ open: id }),
+    [setParams],
+  );
   const close = useCallback(() => open(null), [open]);
-  const opened = openId ? (data?.items as Item[] | undefined)?.find((x) => x.id === openId) : undefined;
+  const opened = openId
+    ? (data?.items as Item[] | undefined)?.find((x) => x.id === openId)
+    : undefined;
   const expanded = params.get("full") === "1";
-  const detailMode = useMemo(() => ({ expanded, toggle: () => setParams({ full: expanded ? null : "1" }, true) }), [expanded, setParams]);
+  const detailMode = useMemo(
+    () => ({
+      expanded,
+      toggle: () => setParams({ full: expanded ? null : "1" }, true),
+    }),
+    [expanded, setParams],
+  );
   const [todayTick, setTodayTick] = useState(0);
 
   const url = trackerUrl(target);
   const KindIcon = KIND_ICON[view.kind];
-  const sub = [target.project || target.team, view.who !== "all" ? t(`view.who.${view.who as "mine"}`) : ""].filter(Boolean).join(" · ");
+  const sub = [
+    target.project || target.team,
+    view.who !== "all" ? t(`view.who.${view.who as "mine"}`) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const header = (
     <header className="sd-topbar sd-viewhead">
@@ -204,7 +317,13 @@ export function WorkView(props: {
       <Popover
         className="sd-viewpick"
         button={({ open: o, toggle }) => (
-          <button type="button" className="sd-viewname" aria-expanded={o} aria-haspopup="menu" onClick={toggle}>
+          <button
+            type="button"
+            className="sd-viewname"
+            aria-expanded={o}
+            aria-haspopup="menu"
+            onClick={toggle}
+          >
             <KindIcon className="sd-icon sd-muted" />
             <h1>{view.name}</h1>
             <ChevronDown className="sd-icon sd-icon-xs sd-muted" />
@@ -216,13 +335,25 @@ export function WorkView(props: {
             {props.views.map((v) => {
               const I = KIND_ICON[v.kind];
               return (
-                <MenuItem key={v.id} icon={<I className="sd-icon sd-muted" />} checked={v.id === view.id} onClick={() => (closeMenu(), props.go(`#/v/${encodeURIComponent(v.id)}`))}>
+                <MenuItem
+                  key={v.id}
+                  icon={<I className="sd-icon sd-muted" />}
+                  checked={v.id === view.id}
+                  onClick={() => (
+                    closeMenu(),
+                    props.go(`#/v/${encodeURIComponent(v.id)}`)
+                  )}
+                >
                   {v.name}
                 </MenuItem>
               );
             })}
             <div className="sd-menu-foot">
-              <button type="button" className="sd-pop-item" onClick={() => (closeMenu(), props.onEditView(null))}>
+              <button
+                type="button"
+                className="sd-pop-item"
+                onClick={() => (closeMenu(), props.onEditView(null))}
+              >
                 <Plus className="sd-icon" />
                 <span className="sd-nav-text">{t("view.new")}</span>
               </button>
@@ -230,35 +361,86 @@ export function WorkView(props: {
           </>
         )}
       </Popover>
-      {sub ? <span className="sd-muted sd-ellipsis sd-hide-narrow sd-viewsub">{sub}</span> : null}
+      {sub ? (
+        <span className="sd-muted sd-ellipsis sd-hide-narrow sd-viewsub">
+          {sub}
+        </span>
+      ) : null}
       <span className="sd-toolbar-gap" />
       <label className="sd-search">
         <Search className="sd-icon" />
         <span className="sd-visually-hidden">{t("filter.search")}</span>
-        <input ref={searchRef} type="search" value={q} placeholder={t(`filter.search.${view.kind}`)} onChange={(e) => setQ(e.target.value)} />
+        <input
+          ref={searchRef}
+          type="search"
+          value={q}
+          placeholder={t(`filter.search.${view.kind}`)}
+          onChange={(e) => setQ(e.target.value)}
+        />
         <kbd className="sd-kbd sd-hide-narrow">/</kbd>
       </label>
-      <span className="sd-muted sd-num sd-hide-narrow sd-synced" title={at ? new Date(at).toLocaleString(uiLocale()) : undefined}>
+      <span
+        className="sd-muted sd-num sd-hide-narrow sd-synced"
+        title={
+          loading
+            ? t("view.syncing")
+            : at
+              ? new Date(at).toLocaleString(uiLocale())
+              : undefined
+        }
+      >
         {loading ? t("view.syncing") : at ? t("view.synced") : ""}
       </span>
-      <button type="button" className="sd-btn sd-btn-ghost sd-btn-icon" title={t("view.refresh")} aria-label={t("view.refresh")} disabled={loading} onClick={() => void load()}>
+      <button
+        type="button"
+        className="sd-btn sd-btn-ghost sd-btn-icon"
+        title={t("view.refresh")}
+        aria-label={t("view.refresh")}
+        disabled={loading}
+        onClick={() => void load()}
+      >
         <RefreshCw className={loading ? "sd-icon sd-spin" : "sd-icon"} />
       </button>
       {url ? (
-        <button type="button" className="sd-btn sd-btn-ghost sd-btn-icon" title={t("view.openTracker")} aria-label={t("view.openTracker")} onClick={() => host.openUrl(url, true)}>
+        <button
+          type="button"
+          className="sd-btn sd-btn-ghost sd-btn-icon"
+          title={t("view.openTracker")}
+          aria-label={t("view.openTracker")}
+          onClick={() => host.openUrl(url, true)}
+        >
           <ExternalLink className="sd-icon" />
         </button>
       ) : null}
-      <button type="button" className="sd-btn sd-btn-ghost sd-btn-icon" title={t("view.edit")} aria-label={t("view.edit")} onClick={() => props.onEditView(view.id)}>
+      <button
+        type="button"
+        className="sd-btn sd-btn-ghost sd-btn-icon"
+        title={t("view.edit")}
+        aria-label={t("view.edit")}
+        onClick={() => props.onEditView(view.id)}
+      >
         <Pencil className="sd-icon" />
       </button>
     </header>
   );
 
-  const vp = { view, params, setParams, query: params.get("q") ?? "", openId, onOpen: open as (id: string) => void, onEscape: close, searchRef };
+  const vp = {
+    view,
+    params,
+    setParams,
+    query: params.get("q") ?? "",
+    openId,
+    onOpen: open as (id: string) => void,
+    onEscape: close,
+    searchRef,
+  };
   const today =
     view.kind === "issues" && params.get("layout") === "timeline" ? (
-      <button type="button" className="sd-btn" onClick={() => setTodayTick((n) => n + 1)}>
+      <button
+        type="button"
+        className="sd-btn"
+        onClick={() => setTodayTick((n) => n + 1)}
+      >
         {t("tl.today")}
       </button>
     ) : null;
@@ -266,8 +448,16 @@ export function WorkView(props: {
   let body: ReactNode;
   if (oneProject) {
     body = (
-      <State icon={<CircleAlert className="sd-icon" />} title={view.name} text={t("view.problem.pipelinesGroup")}>
-        <button type="button" className="sd-btn" onClick={() => props.onEditView(view.id)}>
+      <State
+        icon={<CircleAlert className="sd-icon" />}
+        title={view.name}
+        text={t("view.problem.pipelinesGroup")}
+      >
+        <button
+          type="button"
+          className="sd-btn"
+          onClick={() => props.onEditView(view.id)}
+        >
           <Settings2 className="sd-icon" />
           {t("view.edit")}
         </button>
@@ -275,7 +465,11 @@ export function WorkView(props: {
     );
   } else if (error && !data) {
     body = (
-      <State icon={<CircleAlert className="sd-icon sd-tone-bad" />} title={t("view.loadFailed", { name: view.name })} text={error.unauthorized ? t("error.unauthorized") : error.text}>
+      <State
+        icon={<CircleAlert className="sd-icon sd-tone-bad" />}
+        title={t("view.loadFailed", { name: view.name })}
+        text={error.unauthorized ? t("error.unauthorized") : error.text}
+      >
         <button type="button" className="sd-btn" onClick={() => void load()}>
           {t("common.retry")}
         </button>
@@ -285,7 +479,18 @@ export function WorkView(props: {
     body = <Skeleton />;
   } else if (data.kind === "issues") {
     body = (
-      <IssuesView {...vp} items={issueItems} columns={data.columns} write={props.write} busy={busy} todayTick={todayTick} showRepo={showRepo} onMove={(x, c) => void move(x, c)} proof={issueProof} hostName={host.id}>
+      <IssuesView
+        {...vp}
+        items={issueItems}
+        columns={data.columns}
+        write={props.write}
+        busy={busy}
+        todayTick={todayTick}
+        showRepo={showRepo}
+        onMove={(x, c) => void move(x, c)}
+        proof={issueProof}
+        hostName={host.id}
+      >
         {today}
       </IssuesView>
     );
@@ -312,10 +517,26 @@ export function WorkView(props: {
         onClose={close}
         extra={(x) => <InsightForRef refs={issueRefs(x)} />}
         reactions={reactions}
-        subject={bodySubject(target, "issue", (opened as Ticket).raw, (opened as Ticket).id)}
+        subject={bodySubject(
+          target,
+          "issue",
+          (opened as Ticket).raw,
+          (opened as Ticket).id,
+        )}
         upload={uploadFor((opened as Ticket).id)}
         noUpload={noUpload}
-        ship={project ? (x) => insightApi(host, project).shipPrompt({ ref: issueRefs(x)[0] ?? x.key, url: x.url, title: x.title }).then((r) => r.text) : undefined}
+        ship={
+          project
+            ? (x) =>
+                insightApi(host, project)
+                  .shipPrompt({
+                    ref: issueRefs(x)[0] ?? x.key,
+                    url: x.url,
+                    title: x.title,
+                  })
+                  .then((r) => r.text)
+            : undefined
+        }
       />
     ) : opened && data?.kind === "mrs" ? (
       <MrDrawer
@@ -329,48 +550,83 @@ export function WorkView(props: {
         comments={comments}
         people={loadPeople}
         peopleKey={peopleKey}
-        knownLabels={[...new Set([...colors.keys(), ...data.items.flatMap((x) => ("labels" in x ? (x.labels as string[]) : []))])]}
+        knownLabels={[
+          ...new Set([
+            ...colors.keys(),
+            ...data.items.flatMap((x) =>
+              "labels" in x ? (x.labels as string[]) : [],
+            ),
+          ]),
+        ]}
         upload={uploadFor((opened as Mr).id)}
         noUpload={noUpload}
         extra={(m) => (
           <InsightForRef
             refs={mrRefs(m)}
             head={m.sha}
-            mr={{ key: m.key, branch: m.source, sha: m.sha, url: m.url, target: m.target }}
+            mr={{
+              key: m.key,
+              branch: m.source,
+              sha: m.sha,
+              url: m.url,
+              target: m.target,
+            }}
             files={() => review.diffs(m.id).then(changedPaths)}
           />
         )}
       />
     ) : opened && data?.kind === "pipelines" ? (
-      <PipelineDrawer pipeline={opened as Pipeline} client={review} write={props.write} onChange={replace} onClose={close} />
+      <PipelineDrawer
+        pipeline={opened as Pipeline}
+        client={review}
+        write={props.write}
+        onChange={replace}
+        onClose={close}
+      />
     ) : null;
 
   return (
     <MarkdownContext.Provider value={md}>
-    <LabelColors.Provider value={colors}>
-      <DetailMode.Provider value={detailMode}>
-        {header}
-        {error && data ? (
-          <div className="sd-notice sd-notice-error sd-notice-row sd-inset" role="alert">
-            <p>
-              {t("view.loadFailed", { name: view.name })}: {error.text}
-            </p>
-            <button type="button" className="sd-btn" onClick={() => void load()}>
-              {t("common.retry")}
-            </button>
+      <LabelColors.Provider value={colors}>
+        <DetailMode.Provider value={detailMode}>
+          {header}
+          {error && data ? (
+            <div
+              className="sd-notice sd-notice-error sd-notice-row sd-inset"
+              role="alert"
+            >
+              <p>
+                {t("view.loadFailed", { name: view.name })}: {error.text}
+              </p>
+              <button
+                type="button"
+                className="sd-btn"
+                onClick={() => void load()}
+              >
+                {t("common.retry")}
+              </button>
+            </div>
+          ) : null}
+          <div
+            className="sd-work"
+            data-detail={detail ? (expanded ? "full" : "side") : undefined}
+            aria-busy={loading}
+          >
+            <div className="sd-pane">{body}</div>
+            {detail}
           </div>
-        ) : null}
-        <div className="sd-work" data-detail={detail ? (expanded ? "full" : "side") : undefined} aria-busy={loading}>
-          <div className="sd-pane">{body}</div>
-          {detail}
-        </div>
-      </DetailMode.Provider>
-    </LabelColors.Provider>
+        </DetailMode.Provider>
+      </LabelColors.Provider>
     </MarkdownContext.Provider>
   );
 }
 
-export function State(props: { icon: ReactNode; title: string; text?: string; children?: ReactNode }) {
+export function State(props: {
+  icon: ReactNode;
+  title: string;
+  text?: string;
+  children?: ReactNode;
+}) {
   return (
     <div className="sd-content">
       <div className="sd-state">
@@ -387,15 +643,18 @@ function Skeleton() {
   return (
     <div className="sd-content">
       <div className="sd-list" aria-hidden="true">
-        {Array.from({ length: 10 }, (_, i) => (
+        {Array.from({ length: 14 }, (_, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: placeholders
           <div key={i} className="sd-row">
             <span className="sd-skeleton sd-sk-dot" />
             <span className="sd-row-main">
-              <span className="sd-skeleton sd-sk-line" style={{ width: `${40 + ((i * 17) % 40)}%` }} />
+              <span
+                className="sd-skeleton sd-sk-line"
+                style={{ width: `${40 + ((i * 17) % 40)}%` }}
+              />
               <span className="sd-skeleton sd-sk-meta" />
             </span>
-            <span />
+            <span className="sd-skeleton sd-sk-side" />
           </div>
         ))}
       </div>
@@ -406,25 +665,42 @@ function Skeleton() {
 /** How a topic's `refs` may name this MR: `app!5` (short) or `group/app!5` (full). */
 /** Paths an MR changes: GitLab `new_path` (`old_path` for a deletion), GitHub `filename`. */
 function changedPaths(diffs: Record<string, unknown>[]): string[] {
-  return diffs.map((d) => String((d.deleted_file ? d.old_path : d.new_path) ?? d.filename ?? d.old_path ?? "")).filter(Boolean);
+  return diffs
+    .map((d) =>
+      String(
+        (d.deleted_file ? d.old_path : d.new_path) ??
+          d.filename ??
+          d.old_path ??
+          "",
+      ),
+    )
+    .filter(Boolean);
 }
 
 const firstHit = (m: Map<string, TopicSummary>, refs: string[]) => {
   for (const r of refs) {
-    const s = m.get(r);
+    const s = m.get(refKey(r));
     if (s) return s;
   }
   return null;
 };
 
 function mrRefs(m: Mr): string[] {
-  const full = String((m.raw as { references?: { full?: string } } | undefined)?.references?.full ?? "");
+  const full = String(
+    (m.raw as { references?: { full?: string } } | undefined)?.references
+      ?.full ?? "",
+  );
   return [...new Set([m.key, full].filter(Boolean))];
 }
 
 /** How a topic's `refs` may name this issue: `app#12` or `group/app#12`. */
 function issueRefs(x: Ticket): string[] {
-  const full = String((x.raw as { references?: { full?: string } } | undefined)?.references?.full ?? "");
+  const full = String(
+    (x.raw as { references?: { full?: string } } | undefined)?.references
+      ?.full ?? "",
+  );
   const short = full.split("/").pop() ?? "";
-  return [...new Set([full, short, x.key].filter((r) => r && !r.startsWith("#")))];
+  return [
+    ...new Set([full, short, x.key].filter((r) => r && !r.startsWith("#"))),
+  ];
 }

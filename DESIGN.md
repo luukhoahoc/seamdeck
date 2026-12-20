@@ -1,0 +1,3 @@
+# Review workspace
+
+Use the working surface for evidence, not dashboard decoration. The left rail locates a saved view, the toolbar changes its scope, and the detail pane explains the selection. Keep host fonts and theme overrides. Use cool ink on paper or graphite, a teal selection edge, tabular counts, and monospace identifiers. Reserve red and amber for problems, never as the only cue. Counts in the topic queue are topics, not checks; a topic may need several actions. On a narrow surface stack each topic’s evidence under its title instead of hiding it. Keep search and risk independent from filters inside a check list.

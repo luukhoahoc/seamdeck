@@ -16,7 +16,7 @@ export function hermesHost(bridge: HermesBridge): HostPort {
   let id = 0;
   return {
     id: "hermes",
-    capabilities: { surfaces: ["page"], composer: "insert" },
+    capabilities: { surfaces: ["page"], composer: "insert", projectPicker: true },
     async invoke<T>(method: string, params: Record<string, unknown> = {}) {
       const requestId = ++id;
       const response = await bridge.request({ jsonrpc: "2.0", id: requestId, method, params }).catch((error: unknown) => {

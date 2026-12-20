@@ -1,4 +1,5 @@
-import { Copy, ExternalLink, ImagePlus, Maximize2, MessageSquarePlus, Minimize2, Smile, X, Rocket } from "lucide-react";
+import { Copy, ExternalLink, ImagePlus, Link, Maximize2, MessageSquarePlus, Minimize2, Smile, X, Rocket } from "lucide-react";
+import { copyThen } from "../../host/clipboard";
 import { type ReactNode, createContext, useContext, useEffect, useState, type RefObject, useLayoutEffect, useRef } from "react";
 import { useHost } from "../../host/context";
 import { useHand } from "../../kit/hand";
@@ -173,6 +174,17 @@ export function DrawerShell(props: {
         >
           {host.addToChat ? <MessageSquarePlus className="sd-icon" /> : <Copy className="sd-icon" />}
         </button>
+        {props.item.url ? (
+          <button
+            type="button"
+            className="sd-btn sd-btn-ghost sd-btn-icon"
+            title={t("drawer.copyLink")}
+            aria-label={t("drawer.copyLink")}
+            onClick={() => void copyThen(props.item.url, () => notify(t("drawer.linkCopied")), (message) => notify(t("drawer.failed", { message }), "error"))}
+          >
+            <Link className="sd-icon" />
+          </button>
+        ) : null}
         {props.item.url ? (
           <button
             type="button"

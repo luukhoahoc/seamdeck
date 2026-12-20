@@ -333,6 +333,11 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
         }
         // Repositories the user's harnesses already know, to pick from (no `project` yet).
         "insight.projects" => {
+            if params.get("project").is_some() {
+                let root = project(params)?;
+                let (roots, partial) = crate::projects::nested(&root);
+                return Ok(json!({"roots": roots, "partial": partial}));
+            }
             let home = std::env::home_dir().unwrap_or_default();
             Ok(json!({"projects": crate::projects::discover(&home)}))
         }
@@ -797,6 +802,22 @@ mod files_rpc {
             audit_path: None,
             transport: "call",
         }
+    }
+
+    #[test]
+    fn explicit_project_scan_does_not_require_a_git_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let child = tmp.path().join("suite/module");
+        let topic = child.join("docs/insights/login");
+        std::fs::create_dir_all(&topic).unwrap();
+        std::fs::write(topic.join("insight.json"), "{}").unwrap();
+        let result = dispatch(
+            &ctx(tmp.path()),
+            "insight.projects",
+            &json!({"project": tmp.path()}),
+        )
+        .unwrap();
+        assert_eq!(result, json!({"roots": [child], "partial": false}));
     }
 
     #[test]

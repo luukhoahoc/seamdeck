@@ -27,7 +27,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "settings.loadFailed": "Không đọc được cài đặt: {message}",
   "settings.saveFailed": "Không lưu được: {message}",
 
-  "conn.empty": "Chưa có kết nối. Thêm một kết nối để xem issue, merge request và pipeline.",
+  "conn.empty":
+    "Chưa có kết nối. Thêm một kết nối để xem issue, merge request và pipeline.",
   "conn.add": "Thêm kết nối",
   "conn.name": "Tên",
   "conn.platform": "Nền tảng",
@@ -37,12 +38,14 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "conn.host": "Host",
   "conn.host.hint": "Để trống nếu dùng {default}",
   "conn.tokenEnv": "Biến chứa token",
-  "conn.tokenEnv.hint": "Tên biến, ví dụ GITLAB_TOKEN. Token không bao giờ được lưu.",
+  "conn.tokenEnv.hint":
+    "Tên biến, ví dụ GITLAB_TOKEN. Token không bao giờ được lưu.",
   "conn.ready": "Sẵn sàng",
   "conn.notReady": "Chưa sẵn sàng",
   "conn.unchecked": "Lưu để kiểm tra",
 
-  "view.empty": "Chưa có view. Mỗi view là một danh sách hoặc board từ một kết nối.",
+  "view.empty":
+    "Chưa có view. Mỗi view là một danh sách hoặc board từ một kết nối.",
   "view.add": "Thêm view",
   "view.name": "Tên",
   "view.connection": "Kết nối",
@@ -66,18 +69,22 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "view.branch": "Nhánh",
   "view.active": "Mở đầu tiên",
 
-  "hosts.intro": "Quyền của từng ứng dụng với seamdeck. Mọi quyền đều tắt cho tới khi bạn bật ở đây.",
+  "hosts.intro":
+    "Quyền của từng ứng dụng với seamdeck. Mọi quyền đều tắt cho tới khi bạn bật ở đây.",
   "hosts.host": "Ứng dụng",
   "hosts.write": "Thay đổi tracker",
   "hosts.write.hint": "Chuyển cột, sửa, comment, merge",
   "hosts.insightDelete": "Xoá file insight",
   "hosts.this": "ứng dụng này",
-  "hosts.confirm.write": "{host} sẽ được thay đổi issue và merge request thay bạn. Bật?",
-  "hosts.confirm.insightDelete": "{host} sẽ được xoá file insight trong project của bạn. Bật?",
+  "hosts.confirm.write":
+    "{host} sẽ được thay đổi issue và merge request thay bạn. Bật?",
+  "hosts.confirm.insightDelete":
+    "{host} sẽ được xoá file insight trong project của bạn. Bật?",
   "hosts.turnOn": "Bật",
   "hosts.audit": "Thay đổi gần đây",
   "hosts.audit.empty": "Chưa có thay đổi nào.",
-  "hosts.audit.line": "{when}: {by} đặt {host} ghi {write}, xoá insight {insightDelete}",
+  "hosts.audit.line":
+    "{when}: {by} đặt {host} ghi {write}, xoá insight {insightDelete}",
 
   "about.core": "Core",
   "about.contract": "Contract",
@@ -85,6 +92,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "about.transport": "Kết nối qua",
   "about.features": "Tính năng",
 
+  "nav.findView": "Tìm view",
+  "ins.unknownAge": "Chưa rõ còn hiệu lực",
   "nav.views": "View",
   "nav.settings": "Cài đặt",
   "nav.surfacePanel": "Mở dạng thanh bên",
@@ -94,24 +103,29 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "nav.sidebarHide": "Ẩn thanh bên",
   "nav.sidebarShow": "Hiện thanh bên",
   "clip.title": "Tự copy đoạn text này",
-  "clip.body": "App không truy cập được clipboard. Đoạn text đã được chọn sẵn bên dưới: nhấn {key} để copy.",
+  "clip.body":
+    "App không truy cập được clipboard. Đoạn text đã được chọn sẵn bên dưới: nhấn {key} để copy.",
   "clip.done": "Xong",
   "nav.readOnly": "Chỉ đọc",
   "nav.canWrite": "Được sửa",
   "nav.noViews": "Chưa có view",
 
   "home.title": "Chưa có gì để xem",
-  "home.body": "Kết nối GitLab, GitHub hoặc Linear, rồi thêm một view: board issue, merge request của bạn hoặc pipeline của một nhánh.",
+  "home.body":
+    "Kết nối GitLab, GitHub hoặc Linear, rồi thêm một view: board issue, merge request của bạn hoặc pipeline của một nhánh.",
   "home.cta": "Mở cài đặt",
-  "view.problem.pipelinesGroup": "Pipeline cần đúng một project: GitLab chỉ liệt kê pipeline theo project, không theo group.",
+  "view.problem.pipelinesGroup":
+    "Pipeline cần đúng một project: GitLab chỉ liệt kê pipeline theo project, không theo group.",
   "import.title": "Nhập",
-  "import.body": "Đem các view ứng dụng này đã lưu trước khi có seamdeck sang. Chỉ chạy một lần, khi seamdeck chưa có file cài đặt.",
+  "import.body":
+    "Đem các view ứng dụng này đã lưu trước khi có seamdeck sang. Chỉ chạy một lần, khi seamdeck chưa có file cài đặt.",
   "import.run": "Nhập view",
   "import.done": "Đã nhập {views} view và {connections} kết nối.",
   "import.skipped": "Không nhập gì: seamdeck đã có file cài đặt.",
   "import.none": "Ứng dụng này không có view nào đã lưu.",
   "view.missing": "View này không còn nữa.",
-  "view.noConnection": "Kết nối của view này đã bị xoá. Chọn kết nối khác trong Cài đặt.",
+  "view.noConnection":
+    "Kết nối của view này đã bị xoá. Chọn kết nối khác trong Cài đặt.",
   "view.loadFailed": "Không tải được {name}",
   "view.refresh": "Tải lại",
   "view.edit": "Sửa view",
@@ -152,6 +166,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "drawer.open": "Mở trên tracker",
   "drawer.addToChat": "Thêm vào chat",
   "drawer.copy": "Copy mã",
+  "drawer.copyLink": "Copy link",
+  "drawer.linkCopied": "Đã copy link",
   "drawer.added": "Đã thêm vào ô chat, chưa gửi.",
   "drawer.copied": "Đã copy",
   "drawer.status": "Trạng thái",
@@ -178,10 +194,12 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "drawer.closeIssue": "Đóng issue",
   "drawer.reopen": "Mở lại",
   "drawer.saved": "Đã lưu",
-  "drawer.conflict": "Có người đã sửa mục này trên server sau khi bạn mở. Chưa có gì được lưu.",
+  "drawer.conflict":
+    "Có người đã sửa mục này trên server sau khi bạn mở. Chưa có gì được lưu.",
   "drawer.loadLatest": "Tải bản mới nhất",
   "drawer.failed": "Lỗi: {message}",
-  "drawer.readOnly": "Ở đây chỉ đọc. Bật \"Thay đổi tracker\" cho ứng dụng này trong Cài đặt để sửa.",
+  "drawer.readOnly":
+    'Ở đây chỉ đọc. Bật "Thay đổi tracker" cho ứng dụng này trong Cài đặt để sửa.',
 
   "mr.branches": "Nhánh",
   "mr.reviewers": "Reviewer",
@@ -196,7 +214,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "mr.approved": "Đã approve",
   "mr.merge": "Merge",
   "mr.merge.title": "Merge {key} vào {target}?",
-  "mr.merge.body": "seamdeck gửi kèm commit bạn đang xem ({sha}). Nếu có ai push sau khi bạn mở, GitLab sẽ từ chối và không merge gì cả.",
+  "mr.merge.body":
+    "seamdeck gửi kèm commit bạn đang xem ({sha}). Nếu có ai push sau khi bạn mở, GitLab sẽ từ chối và không merge gì cả.",
   "mr.merge.noAuto": "Lệnh này merge ngay, không bao giờ bật auto-merge.",
   "mr.merged": "Đã merge {key}",
   "mr.newCommits": "Đã có commit mới từ lúc bạn mở. Chưa merge gì cả.",
@@ -244,7 +263,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "meta.updated": "cập nhật {when}",
   "common.close": "Đóng",
 
-  "error.unauthorized": "Tab này chưa có quyền. Mở link mà `seamdeck web` đã in ra.",
+  "error.unauthorized":
+    "Tab này chưa có quyền. Mở link mà seamdeck web đã in ra.",
 
   // Work: plugin parity (grouping, filters, MR tabs, job log)
   "board.showMore": "Xem thêm {n}",
@@ -365,9 +385,11 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "conn.signedInAs": "Đã đăng nhập: {user}",
   "conn.test": "Thử đăng nhập",
   "home.titleView": "Thêm view đầu tiên",
-  "home.bodyView": "View là một danh sách đã lưu: issue của team, merge request hoặc pipeline của một dự án.",
+  "home.bodyView":
+    "View là một danh sách đã lưu: issue của team, merge request hoặc pipeline của một dự án.",
   "view.branch.hint": "Không bắt buộc: chỉ nhánh này.",
-  "view.columns.hint": "Không bắt buộc. Các nhãn đóng vai trạng thái, theo thứ tự, vd STATUS::TODO, STATUS::DOING.",
+  "view.columns.hint":
+    "Không bắt buộc. Các nhãn đóng vai trạng thái, theo thứ tự, vd STATUS::TODO, STATUS::DOING.",
   "view.editTitle": "Sửa view",
   "view.members.hint": "Username, cách nhau bằng dấu phẩy.",
   "view.name.placeholder": "Issue của team",
@@ -377,7 +399,14 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.copiedPrompt": "Host này không có ô chat: đã copy prompt",
   "ins.loadFailed": "Không đọc được insight",
   "ins.pickProject": "Chọn dự án",
-  "ins.pickHint": "Insight đọc docs/insights/ của một bản checkout trên máy. Nhập đường dẫn tuyệt đối.",
+  "ins.addFolder": "Thêm thư mục",
+  "ins.allProjects": "Tất cả dự án",
+  "ins.removeProject": "Bỏ khỏi Chủ đề: {path}",
+  "ins.scanning": "Đang tìm dự án…",
+  "ins.partial": "Một số thư mục chưa quét được. Chọn thư mục nhỏ hơn để tìm tiếp.",
+  "ins.pickHint": "Chọn dự án hoặc thư mục cha để tìm các dự án con có chủ đề.",
+  "ins.trackAccess": "Quyền trên tracker",
+  "ins.scanAgain": "Quét thư mục con",
   "ins.pickFound": "Hoặc chọn dự án mà agent đã biết:",
   "ins.pickLooking": "Đang tìm các dự án mà agent đã biết…",
   "ins.worktree": "work tree",
@@ -394,13 +423,18 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.badFiles": "Tệp không đọc được: {n}",
   "ins.delete": "Xoá tệp insight này",
   "ins.deleteTitle": "Xoá {topic}?",
-  "ins.deleteBody": "Xoá {file} khỏi checkout. Diagram giữ nguyên. Git vẫn còn bản cũ.",
+  "ins.deleteBody":
+    "Xoá {file} khỏi checkout. Diagram giữ nguyên. Git vẫn còn bản cũ.",
   "ins.deleted": "Đã xoá {file}",
   "ins.tab.brief": "Brief",
   "ins.tab.checks": "Checks",
   "ins.tab.open": "Việc còn mở",
   "ins.tab.decisions": "Quyết định",
   "ins.tab.map": "Sơ đồ",
+  "ins.tab.charts": "Biểu đồ",
+  "ins.noCharts": "Chưa có biểu đồ. Agent thêm vào {dir}.",
+  "ins.searchCharts": "Tìm biểu đồ ({n})",
+  "ins.chartsOmitted": "{n} biểu đồ khác không hiển thị.",
   "ins.sections": "Mục",
   "ins.statsChecks": "{pass} đạt · {fail} lỗi · {nv} chưa kiểm",
   "ins.statsOpen": "đang chặn: {blockers}",
@@ -413,7 +447,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.staleCount": "kiểm trước các thay đổi sau đó: {n} (giờ ở {head})",
   "ins.changedFiles": "Đã đổi từ đó",
   "ins.showStale": "Xem các check này",
-  "ins.briefLong": "Brief dài {n} từ; nên gọn trong một màn hình (khoảng {max}).",
+  "ins.briefLong":
+    "Brief dài {n} từ; nên gọn trong một màn hình (khoảng {max}).",
   "ins.goal": "Mục tiêu",
   "ins.actors": "Actor",
   "ins.inScope": "Trong phạm vi",
@@ -429,7 +464,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.envName": "Tên, vd Staging",
   "ins.envUrl": "URL gốc",
   "ins.envAccount": "Tài khoản: email hoặc vai trò",
-  "ins.envNote": "Chỉ lưu trên máy này. Không bao giờ nhập mật khẩu: agent dùng thông tin đăng nhập nó đã có.",
+  "ins.envNote":
+    "Chỉ lưu trên máy này. Không bao giờ nhập mật khẩu: agent dùng thông tin đăng nhập nó đã có.",
   "ins.more": "Thêm thao tác",
   "ins.noChecks": "Chưa có check nào.",
   "ins.askWrite": "Nhờ agent viết check còn thiếu",
@@ -450,7 +486,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.noEvidence": "thiếu bằng chứng",
   "ins.recheck": "cần kiểm lại",
   "ins.blockedBy": "bị chặn bởi {id}",
-  "ins.missingWhy": "đạt/lỗi cần bằng chứng và thời điểm; đang hiện là chưa kiểm",
+  "ins.missingWhy":
+    "đạt/lỗi cần bằng chứng và thời điểm; đang hiện là chưa kiểm",
   "ins.checkedAt": "Kiểm lúc",
   "ins.agent": "agent",
   "ins.commit": "Commit",
@@ -495,6 +532,7 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.hint.open": "Câu hỏi, rủi ro, việc chặn và người phụ trách",
   "ins.hint.decisions": "Đã quyết gì và vì sao, mới nhất trước",
   "ins.hint.map": "Luồng, trạng thái và dữ liệu",
+  "ins.hint.charts": "Số liệu, xu hướng và hình nhanh",
   "ins.lastBy": "Ghi gần nhất: {who}, {when}",
   "ins.retiredN": "+{n} đã bỏ",
   "ins.rail": "Việc chặn và quyết định",
@@ -519,9 +557,12 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.coversShort": "phủ {glob}",
   "nav.topics": "Chủ đề",
   "nav.attention": "Cần xem",
-  "ins.topicPrompt": "Insight topic {id} ({file}): {pass}/{total} check pass, {fail} fail, {recheck} cần kiểm lại, {blockers} việc chặn đang mở. Đọc nó trước khi sửa phần việc này.",
-  "ins.attnIntro": "Các topic có check fail, check cũ hơn code, hoặc việc chặn đang mở.",
-  "ins.topicsIntro": "Mỗi phần việc một topic. Agent ghi {dir}/<topic>/insight.json, trang này đọc lại.",
+  "ins.topicPrompt":
+    "Insight topic {id} ({file}): {pass}/{total} check pass, {fail} fail, {recheck} cần kiểm lại, {blockers} việc chặn đang mở. Đọc nó trước khi sửa phần việc này.",
+  "ins.attnIntro":
+    "Các topic có check fail, check cũ hơn code, hoặc việc chặn đang mở.",
+  "ins.topicsIntro":
+    "Mỗi phần việc một topic. Agent ghi {dir}/<topic>/insight.json, trang này đọc lại.",
   "ins.filterTopics": "Lọc topic",
   "ins.topicsSorted": "{n} topic · việc cần xem lên trước",
   "ins.col.topic": "Topic",
@@ -542,10 +583,12 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.chip.recheck": "{n} cần kiểm lại",
   "board.dropTo": "Thả để chuyển sang {column}",
   "board.saving": "Đang lưu…",
-  "board.readOnly": "Host này chỉ đọc. Bật quyền ghi cho {host} ở Cài đặt › Hosts để kéo ticket.",
+  "board.readOnly":
+    "Host này chỉ đọc. Bật quyền ghi cho {host} ở Cài đặt › Hosts để kéo ticket.",
   "common.edit": "Sửa",
   "settings.tabs.agent": "Ngữ cảnh agent",
-  "conn.intro": "Nơi seamdeck lấy issue, MR, pipeline. Kết nối chỉ lưu tên biến chứa token, không bao giờ lưu token; đăng nhập bằng CLI của nền tảng thì không cần bí mật nào.",
+  "conn.intro":
+    "Nơi seamdeck lấy issue, MR, pipeline. Kết nối chỉ lưu tên biến chứa token, không bao giờ lưu token; đăng nhập bằng CLI của nền tảng thì không cần bí mật nào.",
   "conn.signsInWith": "Đăng nhập bằng",
   "conn.via.cliPre": "CLI",
   "conn.via.cliPost": "đã đăng nhập",
@@ -555,10 +598,12 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "conn.nViews": "{n} view",
   "conn.fix.cli": "CLI {cli} chưa đăng nhập hoặc không tới được host này.",
   "conn.fix.token": "Biến {env} chưa có hoặc token không hợp lệ ở host này.",
-  "conn.fix.where": "Sửa trong shell khởi động host rồi bấm kiểm tra lại. Màn hình này không bao giờ đọc giá trị token.",
+  "conn.fix.where":
+    "Sửa trong shell khởi động host rồi bấm kiểm tra lại. Màn hình này không bao giờ đọc giá trị token.",
   "conn.testAgain": "Kiểm tra lại",
   "conn.editNamed": "Sửa {name}",
-  "view.intro": "View đã lưu chính là sidebar: mỗi view là một kết nối, một loại, một nơi, một bộ lọc. Lưu trong work.json, không bao giờ chứa token.",
+  "view.intro":
+    "View đã lưu chính là sidebar: mỗi view là một kết nối, một loại, một nơi, một bộ lọc. Lưu trong work.json, không bao giờ chứa token.",
   "view.where": "Ở đâu",
   "view.actions": "Thao tác",
   "view.place.team": "team",
@@ -589,21 +634,28 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "hosts.surface.tools": "tool cho agent",
   "hosts.surface.terminal": "lệnh",
   "hosts.surfaces": "Hiện ở",
-  "hosts.write.long": "Kéo ticket, sửa, bình luận, approve, chạy lại pipeline, merge. Merge luôn hỏi trước, không bao giờ tự merge.",
+  "hosts.write.long":
+    "Kéo ticket, sửa, bình luận, approve, chạy lại pipeline, merge. Merge luôn hỏi trước, không bao giờ tự merge.",
   "hosts.insightDelete.long": "Mặc định tắt. Ngoài ra insight chỉ đọc.",
   "hosts.confirm.writeTitle": "Cho {host} thay đổi ticket?",
   "hosts.confirm.deleteTitle": "Cho {host} xoá file insight?",
   "agent.lead.pre": "seamdeck chỉ đọc và ghi",
-  "agent.lead.post": "trong repo. Nó không lưu gì về bạn hay cách bạn làm việc; phần đó thuộc memory của harness.",
+  "agent.lead.post":
+    "trong repo. Nó không lưu gì về bạn hay cách bạn làm việc; phần đó thuộc memory của harness.",
   "agent.tools": "Agent làm được gì với nó",
   "agent.asks": "Host vẫn hỏi trước khi chạy tool ghi",
-  "agent.tool.context": "Trả brief, quyết định đang hiệu lực, việc còn mở và tóm tắt check của topic khớp branch. Dòng nào cũng có nguồn.",
-  "agent.tool.decision": "Thêm một quyết định vào topic, kèm ai, khi nào, nguồn. Chỉ thay quyết định cũ bằng cách supersede.",
-  "agent.tool.check": "Cập nhật một check: trạng thái, bằng chứng, commit. Không ghi được kết luận QC.",
+  "agent.tool.context":
+    "Trả brief, quyết định đang hiệu lực, việc còn mở và tóm tắt check của topic khớp branch. Dòng nào cũng có nguồn.",
+  "agent.tool.decision":
+    "Thêm một quyết định vào topic, kèm ai, khi nào, nguồn. Chỉ thay quyết định cũ bằng cách supersede.",
+  "agent.tool.check":
+    "Cập nhật một check: trạng thái, bằng chứng, commit. Không ghi được kết luận QC.",
   "agent.reads": "Chỉ đọc",
   "agent.writes": "Ghi docs/insights/",
-  "agent.paste": "Dán đoạn này vào cấu hình MCP của {name} rồi mở phiên mới. Không cần token: server chỉ đụng repo nơi nó chạy.",
-  "agent.codexPlugin": "Plugin seamdeck cho Codex đã đăng ký sẵn server này. Chỉ dán tay khi không dùng plugin.",
+  "agent.paste":
+    "Dán đoạn này vào cấu hình MCP của {name} rồi mở phiên mới. Không cần token: server chỉ đụng repo nơi nó chạy.",
+  "agent.codexPlugin":
+    "Plugin seamdeck cho Codex đã đăng ký sẵn server này. Chỉ dán tay khi không dùng plugin.",
   "agent.copy": "Copy cấu hình MCP",
   "agent.copiedShort": "Đã copy",
   "agent.copied": "Đã copy cấu hình MCP cho {name}.",
@@ -615,8 +667,10 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "about.config": "Cấu hình",
   "about.configLine": "{c} kết nối, {v} view",
   "about.platforms": "Đăng nhập",
-  "view.columns.hintPick": "Không bắt buộc. Các label đóng vai trạng thái, trái sang phải trên board. Kéo để đổi thứ tự.",
-  "view.columns.noLabels": "Không đọc được label của nơi này; gõ tên label rồi Enter.",
+  "view.columns.hintPick":
+    "Không bắt buộc. Các label đóng vai trạng thái, trái sang phải trên board. Kéo để đổi thứ tự.",
+  "view.columns.noLabels":
+    "Không đọc được label của nơi này; gõ tên label rồi Enter.",
   "view.columns.order": "Thứ tự cột",
   "view.columns.none": "Chưa có cột: board chỉ hiện Open và Closed.",
   "view.columns.unknown": "không có trên tracker",
@@ -630,8 +684,10 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "files.reset": "Về mặc định",
   "files.ask": "Hỏi nơi lưu mỗi lần tải",
   "files.askOn": "Hộp thoại lưu mở ở thư mục này và nhớ thư mục bạn chọn.",
-  "files.askOff": "File lưu thẳng vào thư mục này; trùng tên thì thêm (1), (2)…",
-  "files.noDialog": "Máy này không có hộp thoại chọn file: file lưu thẳng vào thư mục trên.",
+  "files.askOff":
+    "File lưu thẳng vào thư mục này; trùng tên thì thêm (1), (2)…",
+  "files.noDialog":
+    "Máy này không có hộp thoại chọn file: file lưu thẳng vào thư mục trên.",
   "files.saved": "Đã lưu cài đặt tải về.",
   "img.saveTitle": "Lưu ảnh",
   "img.saveAs": "Lưu ở chỗ khác…",
@@ -640,7 +696,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "img.saveOptions": "Tùy chọn tải về",
   "combo.failed": "Không tải được gợi ý; vẫn gõ tay được.",
   "combo.none": "Không có kết quả khớp; giữ nguyên chữ bạn gõ.",
-  "combo.notMember": "Không tìm thấy {name} trên tracker: kiểm tra lại chính tả.",
+  "combo.notMember":
+    "Không tìm thấy {name} trên tracker: kiểm tra lại chính tả.",
   "combo.remove": "Bỏ {name}",
   "combo.searchPeople": "Gõ tên hoặc username…",
   "combo.noPeople": "Không ai khớp “{q}”. Enter vẫn thêm vào.",
@@ -658,7 +715,8 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "view.whoHint.all.issues": "Mọi issue ở nơi này.",
   "view.whoHint.all.mrs": "Mọi merge request đang mở ở nơi này.",
   "view.members.idle": "Chọn {place} trước để có gợi ý.",
-  "view.members.hintPick": "Thành viên của {place}. Enter, dấu phẩy hoặc bấm để thêm; Backspace để bỏ người cuối.",
+  "view.members.hintPick":
+    "Thành viên của {place}. Enter, dấu phẩy hoặc bấm để thêm; Backspace để bỏ người cuối.",
   "view.kind.mrs.github": "Pull request",
   "view.kind.pipelines.github": "Actions run",
   "react.pick": "Thả cảm xúc",
@@ -671,13 +729,16 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "composer.uploadingN": "Đang tải {n} ảnh lên…",
   "composer.uploadFailed": "Chưa đính kèm được ảnh: {message}",
   "composer.noUpload": "Nền tảng này không nhận ảnh trong comment.",
-  "composer.noUpload.github": "GitHub không có API tải ảnh vào comment: dán link ảnh thay thế.",
+  "composer.noUpload.github":
+    "GitHub không có API tải ảnh vào comment: dán link ảnh thay thế.",
   "note.copyLink": "Copy link",
+  "note.system": "Sự kiện hệ thống",
   "note.linkCopied": "Đã copy link",
   "note.edit": "Sửa",
   "note.delete": "Xoá",
   "note.deleteTitle": "Xoá comment này?",
-  "note.deleteBody": "Comment bị xoá trên nền tảng cho mọi người, không hoàn tác được.",
+  "note.deleteBody":
+    "Comment bị xoá trên nền tảng cho mọi người, không hoàn tác được.",
   "note.deleted": "Đã xoá comment",
   "note.reply": "Trả lời",
   "note.replied": "Đã trả lời",
@@ -743,10 +804,12 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ship.copied": "Đã copy brief; dán cho agent.",
   "hand.send": "Gửi vào chat",
   "hand.sendTitle": "Gửi nội dung này vào chat?",
-  "hand.sendBody": "App này không chèn được vào ô chat. Xác nhận sẽ gửi luôn đoạn dưới đây thành tin nhắn tiếp theo của bạn.",
+  "hand.sendBody":
+    "App này không chèn được vào ô chat. Xác nhận sẽ gửi luôn đoạn dưới đây thành tin nhắn tiếp theo của bạn.",
   "hand.sent": "Đã gửi vào chat.",
   "hand.sentCopied": "Không gửi được vào chat, đã copy đoạn text thay thế.",
-  "ship.hintSend": "Gửi bản brief của issue này vào chat, sau khi bạn xác nhận.",
+  "ship.hintSend":
+    "Gửi bản brief của issue này vào chat, sau khi bạn xác nhận.",
   "ship.hintCopy": "Copy brief của issue này; dán cho agent.",
   "os.errorTitle": "seamdeck: có lỗi",
 };

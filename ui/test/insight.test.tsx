@@ -20,7 +20,7 @@ const chk = (i: number): Check => {
   if (!c) throw new Error(`demo has no check ${i}`);
   return c;
 };
-const topic: TopicFile = { file: "login-rate-limit/insight.json", dir: "login-rate-limit", insight, warnings: [], diagrams: ["flow.mmd", "page.html"], diagramsOmitted: 0 };
+const topic: TopicFile = { file: "login-rate-limit/insight.json", dir: "login-rate-limit", insight, warnings: [], diagrams: ["flow.mmd", "page.html"], diagramsOmitted: 0, charts: [], chartsOmitted: 0 };
 const PROJECT = "/work/demo";
 
 function fakeCore(o: { stale?: string[]; head?: string | null; composer?: boolean; read?: () => ReadResult } = {}) {
@@ -215,6 +215,51 @@ describe("Insight page", () => {
     expect(screen.getByRole("button", { name: /p8/ })).toBeTruthy();
   });
 
+  it("opens the native chooser directly and leaves the current queue intact on cancel", async () => {
+    const { host } = fakeCore();
+    host.capabilities.projectPicker = true;
+    const base = host.invoke.bind(host);
+    const picked: string[] = [];
+    host.invoke = (async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "files.pickDir") { picked.push(String(params.title)); return { path: null }; }
+      return base(method, params);
+    }) as HostPort["invoke"];
+    renderApp(host, "#/insight?risk=fail");
+    fireEvent.click(await screen.findByRole("button", { name: "Add folder" }));
+    await waitFor(() => expect(picked).toEqual(["Pick a project"]));
+    expect(await screen.findByRole("button", { name: "Login rate limit" })).toBeTruthy();
+    expect(window.location.hash).toBe("#/insight?risk=fail");
+  });
+
+  it("adds nested projects with the OS picker and opens duplicate slugs in the right project", async () => {
+    const { host, calls } = fakeCore();
+    const base = host.invoke.bind(host);
+    host.capabilities.projectPicker = true;
+    host.invoke = (async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "files.pickDir") return { path: "/suite" };
+      if (method === "insight.projects") return params.project === "/suite"
+        ? { roots: ["/suite/a", "/suite/group/b"], partial: false } : { projects: [] };
+      return base(method, params);
+    }) as HostPort["invoke"];
+    renderApp(host, "#/insight");
+    fireEvent.click(await screen.findByRole("button", { name: "Pick a project" }));
+    await screen.findByRole("heading", { name: "Pick a project" });
+    fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Login rate limit" })).toHaveLength(3));
+    const row = screen.getByText(/\/suite\/group\/b/,{selector: "span"}).closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Login rate limit" }));
+    await waitFor(() => expect(decodeURIComponent(window.location.hash)).toContain("repo=/suite/group/b"));
+    expect(await screen.findByRole("heading", { name: "Login rate limit" })).toBeTruthy();
+    expect(calls.some((c) => c.method === "insight.read" && c.params.project === "/suite/group/b")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Topics" }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Login rate limit" })).toHaveLength(3));
+    fireEvent.click(screen.getByRole("button", { name: "Pick a project" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove from Topics: /suite/a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Login rate limit" })).toHaveLength(2));
+    expect(calls.some((c) => c.method === "insight.delete")).toBe(false);
+  });
+
   it("still takes a typed path when no harness knows a project", async () => {
     const { host } = fakeCore();
     const base = host.invoke.bind(host);
@@ -320,6 +365,19 @@ describe("Insight page", () => {
     renderApp(host, "#/insight");
     expect(await screen.findByText("Unreadable files: 1")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Login rate limit" })).toBeTruthy();
+  });
+
+  it("keeps the attention queue separate from check filters and recovers from no matches", async () => {
+    const { host } = fakeCore();
+    renderApp(host, "#/insight?attn=1&risk=fail&topicsQ=login+rate");
+    fireEvent.click(await screen.findByRole("button", { name: "Login rate limit" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Needs attention" }));
+    const search = await screen.findByRole("searchbox", { name: "Filter topics" });
+    expect((search as HTMLInputElement).value).toBe("login rate");
+    expect(screen.getByRole("button", { name: /Failing 1/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(search, { target: { value: "not-a-topic" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByRole("button", { name: "Login rate limit" })).toBeTruthy();
   });
 
   it("the sidebar lists Topics and Needs attention; the topics list opens a topic", async () => {

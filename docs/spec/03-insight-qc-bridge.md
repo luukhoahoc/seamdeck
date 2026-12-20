@@ -72,6 +72,7 @@ docs/insights/
   <topic>/
     insight.json        # brief, checks, open_items, decisions, refs, version
     diagrams/*.mmd|svg|excalidraw
+    charts/*.mmd|svg|excalidraw
 ```
 - **Không** có `evidence/` nhị phân trong repo. `.git` của app repo đã nặng 756 MB (`du -sh .git`). Bằng chứng là URL.
 - **Không** có `environments.json` chứa account trong repo. Chỉ để tên môi trường + URL. Account lấy từ nơi team đang giữ.

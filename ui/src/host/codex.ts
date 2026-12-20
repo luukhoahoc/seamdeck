@@ -35,7 +35,7 @@ function json(raw: string | null): unknown {
 export function codexHost(bridge: CodexBridge, store: Storage | null = globalThis.localStorage ?? null): HostPort {
   return {
     id: "codex",
-    capabilities: { surfaces: ["page", "pane"], composer: "insert" },
+    capabilities: { surfaces: ["page", "pane"], composer: "insert", projectPicker: true },
     async invoke<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
       try {
         return (await bridge.call("rpc", { method, params })) as T;

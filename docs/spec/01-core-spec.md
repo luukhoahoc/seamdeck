@@ -156,6 +156,7 @@ flowchart LR
 | ~~`TestCase`~~ (bỏ, DI-1) | `id`, `title`, `requirement` (1 id, list, hoặc chuỗi phân cách), `type`, `priority`, `steps[]`, `expected`, `status`, `runs[]`, `automated` | topic | `testcases/<slug>.json` |
 | ~~`Run`~~ (bỏ, DI-1) | `status`, `ran_at` ISO 8601, `commit`, `branch`, `run_note`, `evidence[]`, `mr`, `env` | test case, append-only | trong `runs[]` |
 | `Diagram` | `file`, `ext`, `title` | topic (theo prefix `<slug>-`) | `diagrams/` |
+| `Chart` | `file`, `ext`, `title` | topic (theo prefix `<slug>-`) | `charts/` |
 | `Environment` | `name`, `url`, `account`, `note` (**không** password) | project | `environments.json` |
 | `HostCapabilities` | `surfaces` (page/pane/inline), `composer`, `openUrl`, `cwd`, `locale`, `theme`, `write` | host | adapter khai báo lúc khởi động |
 
@@ -311,8 +312,8 @@ seamdeck/
 
 ### Insight (I)
 - **BR-I01** Root là `<project>/docs/insights/`; project chỉ có `.omp/insights/` vẫn đọc được (legacy).
-- **BR-I02** *(sửa bởi `03`: bỏ `evidence/` nhị phân và account trong `environments.json`; root là `docs/insights/<topic>/insight.json` + `diagrams/`)* Chỉ đọc đúng các shape: `docs/<slug>.json`, `testcases/<slug>.json`, `diagrams/*.{mmd,mermaid,svg,png,html,excalidraw}`, `environments.json`, `evidence/<topic>/*`. Không theo symlink, không đọc ra ngoài root.
-- **BR-I03** Mỗi file ≤ 2 MB; tối đa 60 diagram. Vượt thì hiện thẻ lỗi kèm tên file, không làm sập panel.
+- **BR-I02** *(sửa bởi `03`: bỏ `evidence/` nhị phân và account trong `environments.json`; root là `docs/insights/<topic>/insight.json` + `diagrams/` + `charts/`)* Chỉ đọc đúng các shape: `docs/<slug>.json`, `testcases/<slug>.json`, `diagrams/*.{mmd,mermaid,svg,png,html,excalidraw}`, `charts/*.{mmd,mermaid,svg,png,html,excalidraw}`, `environments.json`, `evidence/<topic>/*`. Không theo symlink, không đọc ra ngoài root.
+- **BR-I03** Mỗi file ≤ 2 MB; tối đa 60 diagram/chart (gộp `diagrams/` và `charts/`). Vượt thì hiện thẻ lỗi kèm tên file, không làm sập panel.
 - **BR-I04** JSON hỏng thì hiện thẻ lỗi của đúng file đó; các file khác vẫn hiện.
 - **BR-I05** File có `"version"` lớn hơn bản core hỗ trợ thì vẫn đọc các field biết, kèm cảnh báo "format mới hơn". Không có `version` thì coi là v1.
 - **BR-I06** Topic = slug. Diagram không bắt đầu bằng `<slug>-` vào nhóm "Unsorted".
@@ -325,6 +326,13 @@ seamdeck/
 - **BR-I13** ~~SUPERSEDED (xem `02` BR-N, `03` BR-Q)~~ Ghép MR với topic theo thứ tự: REQ id trong title/branch/description của MR > file đổi chứa slug > từ trùng với title case.
 - **BR-I14** Stale: liệt kê commit đã đổi file có tên chứa slug hoặc từ đầu title, tính từ lúc file topic được ghi (chỉ `git log`, read-only).
 - **BR-I15** Làm mới: có file watcher thì dùng, không thì poll 4 s; đang mở panel mới poll.
+
+### 5.3 CLI tools
+- `ladder <rev>`: các branch và release tag (đuôi `v`) chứa commit. UAT luôn `null`: repo không có marker deploy, và suy đoán sẽ báo deploy không xảy ra.
+- `verify --topic T "<cmd>" --covers G1,G2`: chạy `sh -c`, ghi `docs/insights/<T>/guard.json` (canonical, append-only) với `id/run/covers/exit/commit/at/mode`. `guards --topic T` báo receipt stale khi file covered đổi giữa commit và HEAD. Đây là self-asserted, không phải verdict.
+- `verify --topic T --check CHK-<TOPIC>-NN --source S --run-id R --covers G1,G2 --evidence URL[,URL]`: cùng lệnh nhưng nêu check/source/run id/evidence. Key trùng (`source/run_id/check/commit/covers/evidence/exit`) không tạo bản ghi mới; `covers` rỗng để scope unknown.
+- `evidence --topic T --file F`: nhập JSONL `seamdeck.evidence/1` offline, không chạy lệnh, không đổi branch. Mỗi line bắt buộc `schema`, `source`, `run_id`, `check`, `commit` (hex 7–40), `result` (`pass`/`fail`/`blocked`), `covers` (mảng ít nhất 1 glob); `evidence` mảng http(s), optional. Lỗi một dòng (scope rỗng, URL non-http, commit sai, field lạ type) → exit 1 và **không ghi gì**. Import lại cùng source/run/check/commit/covers/exit là duplicate, không sinh bản ghi trùng.
+- `accounts [--env uat|staging|prod] [--project P]`: metadata pool (`id/project/env/role`), không đọc/print secret; `prod` trả `requires_confirmation: true` và `ask first`. Mật khẩu nằm ở store hiện có (`~/.config/erp-api/accounts.env`).
 
 ---
 

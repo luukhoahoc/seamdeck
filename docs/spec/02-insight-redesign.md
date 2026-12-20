@@ -150,7 +150,7 @@ Giữ đủ 5 khối, chỉ đổi nghĩa của Checks:
 | `environments.json` | **Giữ** cho lens Verify | |
 | `docs/<slug>.json` dài 34 section | **Rút** thành Brief + link nguồn | Nguồn đầy đủ đã có ở spec/Lark/GitLab |
 | `diagrams/` | **Giữ nguyên** | |
-| `charts/` (4 file, 2026-11-09) | **Bỏ** | Panel đã không đọc nữa: `work.rs:433` còn có test khẳng định `charts` là null |
+| `charts/` | **Giữ** — tab Charts trong insight | Số liệu, trend, hình nhanh; panel trước chỉ đọc `diagrams/` nên tab này mới thêm |
 | Decisions, Open items | **Thêm mới** | Thời AI, phần người cần làm nhất là quyết định. Hiện chưa có chỗ lưu |
 
 ## 9. Quyết định (đã chốt 2026-12-10)
@@ -164,8 +164,16 @@ Bảng gốc:
 | DI-1 | Bỏ hẳn test case từng bước khỏi Insight | **Bỏ**, chỉ còn check + evidence (BR-N10) | Giữ steps làm field tuỳ chọn ẩn trong check: QC dùng được nhưng agent sẽ lại sinh dày đặc |
 | DI-2 | Insight lưu ở đâu | **`docs/insights/` được commit** vào repo, đi cùng MR (team thấy được, review được) | Giữ cục bộ, gitignore như `.omp/` hiện tại: riêng tư, nhưng BE/QC/BA không dùng được |
 | DI-3 | Đơn vị topic | **1 topic = 1 đầu việc** (issue hoặc epic) có `refs` | 1 topic = 1 tài liệu nguồn (như hiện tại): khó nối với Work |
-| DI-4 | Format file | **1 `insight.json`/topic + `diagrams/` + `evidence/`**, panel render, xuất Markdown khi cần | Markdown có frontmatter (kiểu Kiro): diff dễ đọc, nhưng status/evidence parse dễ sai |
+| DI-4 | Format file | **1 `insight.json`/topic + `diagrams/` + `charts/`**, panel render, xuất Markdown khi cần | Markdown có frontmatter (kiểu Kiro): diff dễ đọc, nhưng status/evidence parse dễ sai |
 | DI-5 | QC của team đang lưu test case ở đâu (Lark, Excel, GitLab?) | Chưa biết. Cần sếp hoặc QC xác nhận để quyết định lens Verify xuất ra format nào | |
+
+## Nhiều dự án trong Topics
+
+Web, Hermes, Codex và MCP App dùng thư mục hiện tại làm mặc định. Thêm thư mục bằng hộp thoại OS, quét một lần khi chọn, gộp topic theo cặp (dự án, thư mục topic). Lọc từng dự án, bỏ ghim không xóa file. Chọn thư mục cha không cần Git. Không mở rộng quyền ghi tracker hoặc quyền của bridge giới hạn workspace.
+
+## Hàng đợi kiểm tra
+
+`topicsQ` lọc theo tên, mã và ref. `risk` lọc topic có lỗi, cần kiểm lại, bị chặn hoặc chưa xác định độ mới. Một topic có thể thuộc nhiều nhóm. Giữ các tham số này và `attn` khi đọc chi tiết rồi quay lại. Không dùng trạng thái sạch cho tìm kiếm rỗng hay lỗi đọc. Panel hẹp vẫn hiện các vấn đề dưới tên topic.
 
 ## Chưa kiểm
 - Tui chưa hỏi QC/BE/BA của team họ có dùng Insight không. Dữ liệu `.gitignore` cho thấy là không thể dùng, nhưng chưa ai xác nhận nhu cầu.

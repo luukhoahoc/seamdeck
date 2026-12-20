@@ -53,7 +53,7 @@ function scopeBlock(css) {
   return rules(css)
     .map(([prelude, body]) => {
       if (prelude.startsWith("@keyframes") || prelude.startsWith("@font-face")) return `${prelude} {${body}}`;
-      if (prelude.startsWith("@media") || prelude.startsWith("@supports")) {
+      if (prelude.startsWith("@media") || prelude.startsWith("@supports") || prelude.startsWith("@container")) {
         const at = prelude.replace(/^@media\s*\((max|min)-width/, "@container sd ($1-width");
         return `${at} {\n${scopeBlock(body)}\n}`;
       }

@@ -254,7 +254,7 @@ export function PipelineDrawer(props: { pipeline: Pipeline; client: ReviewClient
 // ── Diff and commits ──────────────────────────────────────────────────────
 
 const BIG_DIFF = 400;
-function DiffFile({ f, startOpen, threads = [], onLine }: { f: Raw; startOpen: boolean; threads?: Thread[]; onLine?: (at: LineAt, body: string) => Promise<boolean> }) {
+function DiffFile({ f, startOpen, threads = [], onLine, upload, noUpload }: { f: Raw; startOpen: boolean; threads?: Thread[]; onLine?: (at: LineAt, body: string) => Promise<boolean>; upload?: Upload; noUpload?: string }) {
   const t = useT();
   const rows = useMemo(() => parseDiff(String(f.diff ?? "")), [f.diff]);
   const adds = rows.filter((r) => r.t === "add").length;
@@ -332,6 +332,8 @@ function DiffFile({ f, startOpen, threads = [], onLine }: { f: Raw; startOpen: b
                           <td colSpan={4}>
                             <Composer
                               label={t("diff.commentLine", { line: r.b ?? r.a ?? "" })}
+                              upload={upload}
+                              noUpload={noUpload}
                               onCancel={() => setAt(null)}
                               onPost={async (body) => {
                                 if (await onLine(lineAt(r), body)) setAt(null);
@@ -754,7 +756,7 @@ export function MrDrawer(props: {
           <>
             <p className="sd-hint">{t("diff.count", { n: `${diffs.value.length}${diffs.value.length === 100 ? "+" : ""}` })}</p>
             {diffs.value.map((f, i) => (
-              <DiffFile key={`${f.old_path}:${f.new_path}`} f={f} startOpen={i < 8} threads={threads} {...(write && mr.state === "opened" ? { onLine: lineComment } : {})} />
+              <DiffFile key={`${f.old_path}:${f.new_path}`} f={f} startOpen={i < 8} threads={threads} upload={props.upload} noUpload={props.noUpload} {...(write && mr.state === "opened" ? { onLine: lineComment } : {})} />
             ))}
           </>
         )

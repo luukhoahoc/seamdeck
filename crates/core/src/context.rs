@@ -563,7 +563,7 @@ fn edit(
         }
     };
     let rel = t["file"].as_str().unwrap_or_default().to_owned();
-    let path = insight::topic_path(project, &rel, false)?;
+    let path = insight::topic_path(project, &rel, false, false)?;
     let dir = path.parent().unwrap_or(project).to_path_buf();
     let failed = |e: std::io::Error| WorkError::Failed(format!("{rel}: {e}"));
 

@@ -50,7 +50,7 @@ export interface Note {
   /** What a reaction names (reactions.ts); none: the tracker takes no reaction here. */
   subject?: string;
   /** What the tracker calls it, for edit/delete/link (comments.ts): GitHub has three kinds. */
-  kind?: "note" | "comment" | "line" | "review" | "linear";
+  kind?: "note" | "comment" | "line" | "review" | "linear" | "system";
   /** Its web URL when the tracker gives one (GitHub, Linear); else built from the item's. */
   url?: string;
   /** Linear: the author's id (names are not unique). */
@@ -201,23 +201,21 @@ const gitlab: Platform = {
   },
 };
 
-/** GitLab discussions → threads, oldest first; system notes ("added label") dropped. */
+/** GitLab discussions → threads, oldest first; system notes stay, as read-only events. */
 export function parseDiscussions(list: unknown): Thread[] {
   const out: Thread[] = [];
   for (const d of Array.isArray(list) ? (list as Raw[]) : []) {
     const all: Raw[] = d.notes ?? [];
-    const notes = all
-      .filter((n) => !n.system)
-      .map((n) => ({
-        id: String(n.id),
-        author: n.author?.username ?? "",
-        name: n.author?.name ?? "",
-        body: n.body ?? "",
-        createdAt: n.created_at ?? "",
-        edited: !!n.updated_at && n.updated_at !== n.created_at,
-        subject: `gid://gitlab/Note/${n.id}`,
-        kind: "note" as const,
-      }));
+    const notes = all.map((n) => ({
+      id: String(n.id),
+      author: n.author?.username ?? "",
+      name: n.author?.name ?? "",
+      body: n.body ?? "",
+      createdAt: n.created_at ?? "",
+      edited: !!n.updated_at && n.updated_at !== n.created_at,
+      subject: `gid://gitlab/Note/${n.id}`,
+      kind: (n.system ? "system" : "note") as "note" | "system",
+    }));
     if (!notes.length) continue;
     const pos = all[0]?.position;
     const line = pos?.new_line ?? pos?.old_line;

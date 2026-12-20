@@ -45,10 +45,7 @@ export interface HostCapabilities {
   surfaces: Array<"page" | "pane" | "inline">;
   /** insert: places text in the composer; send: can only send (MCP `ui/message`); none. */
   composer: "insert" | "send" | "none";
-  /**
-   * The page lets the user switch Insight's project (web, MCP App). A desktop host that has one open
-   * project does not: that project is fixed.
-   */
+  /** The bridge permits explicit local project selection outside the current workspace. */
   projectPicker?: boolean;
 }
 

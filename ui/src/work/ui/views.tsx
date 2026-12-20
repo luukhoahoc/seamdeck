@@ -285,7 +285,7 @@ export function IssuesView(
         {shown.length !== scoped.length ? <span className="sd-muted sd-num">{t("filter.nOfM", { n: shown.length, m: scoped.length })}</span> : null}
         <div className="sd-seg sd-layout-seg" role="group" aria-label={t("layout.label")}>
           {LAYOUTS.map(([l, Icon]) => (
-            <button key={l} type="button" aria-pressed={layout === l} title={t(`layout.${l}`)} onClick={() => setParams({ layout: l === "board" ? null : l, state: null }, true)}>
+            <button key={l} type="button" aria-label={t(`layout.${l}`)} aria-pressed={layout === l} title={t(`layout.${l}`)} onClick={() => setParams({ layout: l === "board" ? null : l, state: state === (l === "list" ? "open" : "all") ? null : state }, true)}>
               <Icon className="sd-icon" />
               <span className="sd-hide-narrow">{t(`layout.${l}`)}</span>
             </button>

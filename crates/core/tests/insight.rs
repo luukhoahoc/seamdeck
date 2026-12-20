@@ -69,6 +69,30 @@ fn read_shows_valid_topics_and_one_card_per_bad_file() {
     assert_eq!(insight::read(empty.path()).unwrap()["topics"], json!([]));
 }
 
+#[test]
+fn charts_are_listed_and_readable() {
+    let d = project();
+    let dir = insights(d.path()).join("csv-export/charts");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("flow.mmd"), "xychart-beta\n").unwrap();
+    fs::write(dir.join("shot.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+
+    let v = insight::read(d.path()).unwrap();
+    let csv = v["topics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["file"] == "csv-export/insight.json")
+        .unwrap();
+    assert_eq!(csv["charts"], json!(["flow.mmd", "shot.png"]));
+    assert_eq!(csv["chartsOmitted"], 0);
+
+    let mmd = insight::file(d.path(), "csv-export/charts/flow.mmd").unwrap();
+    assert_eq!(mmd["kind"], "mmd");
+    let png = insight::file(d.path(), "csv-export/charts/shot.png").unwrap();
+    assert_eq!(png["kind"], "png");
+}
+
 #[cfg(unix)]
 #[test]
 fn ac_i01_symlinks_are_never_read() {
@@ -180,6 +204,35 @@ fn br_n09_for_ref() {
     assert_eq!(topic_ids(&v), ["EX"]);
     assert_eq!(
         insight::for_ref(d.path(), "demo!999").unwrap()["topics"],
+        json!([])
+    );
+}
+
+#[test]
+fn for_ref_matches_url_with_project_path_and_group_path() {
+    let d = project();
+    let f = insights(d.path()).join("login-rate-limit/insight.json");
+    let mut doc: Value = serde_json::from_str(&fs::read_to_string(&f).unwrap()).unwrap();
+    doc["refs"] = json!(["https://gitlab.example.org/group/team/app/bugs/-/issues/255"]);
+    fs::write(&f, doc.to_string()).unwrap();
+
+    assert_eq!(
+        topic_ids(&insight::for_ref(d.path(), "group/team/app/bugs#255").unwrap()),
+        ["RL"]
+    );
+    assert_eq!(
+        topic_ids(
+            &insight::for_ref(
+                d.path(),
+                "https://gitlab.example.org/group/team/app/bugs/-/issues/255",
+            )
+            .unwrap(),
+        ),
+        ["RL"]
+    );
+    // A bare number has no project, so it cannot be told apart from another repo.
+    assert_eq!(
+        insight::for_ref(d.path(), "#255").unwrap()["topics"],
         json!([])
     );
 }

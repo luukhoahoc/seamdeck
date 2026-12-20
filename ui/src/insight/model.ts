@@ -18,6 +18,27 @@ export interface Diag {
   rule: string;
   message: string;
 }
+/** One key for a ref so an issue/MR URL and its `group/project#12` spelling compare equal. */
+export function refKey(r: string): string {
+  const s = r.trim();
+  const p = s.replace(/^https?:\/\/[^/]+/i, "");
+  const mr = p.indexOf("-/merge_requests/");
+  const issue = p.indexOf("-/issues/");
+  const at = mr >= 0 ? mr : issue;
+  if (at < 0) return s;
+  const isMr = mr >= 0 && (issue < 0 || mr < issue);
+  const rest = p.slice(
+    at + (isMr ? "-/merge_requests/".length : "-/issues/".length),
+  );
+  const num = rest.match(/^\d+/)?.[0];
+  if (!num) return s;
+  const base = p.slice(0, at).replace(/\/+$/, "");
+  const marker = isMr ? "!" : "#";
+  return base
+    ? `${base}${marker}${num}`
+    : `${isMr ? "mr" : "issue"}${marker}${num}`;
+}
+
 export interface TopicFile {
   file: string;
   dir: string;
@@ -25,6 +46,8 @@ export interface TopicFile {
   warnings: Diag[];
   diagrams: string[];
   diagramsOmitted: number;
+  charts: string[];
+  chartsOmitted: number;
 }
 export interface ReadResult {
   root: string;
@@ -42,19 +65,41 @@ export interface StaleResult {
   head: string | null;
   checks: StaleRow[];
 }
-export type FileResult = { path: string; kind: string; text: string } | { path: string; kind: "png"; base64: string };
+export type FileResult =
+  | { path: string; kind: string; text: string }
+  | { path: string; kind: "png"; base64: string };
 
 export function insightApi(h: HostPort, project: string) {
   return {
     read: () => h.invoke<ReadResult>("insight.read", { project }),
-    stale: (topic: string) => h.invoke<StaleResult>("insight.stale", { project, topic }),
-    file: (path: string) => h.invoke<FileResult>("insight.file", { project, path }),
-    forRef: (ref: string) => h.invoke<{ ref: string; topics: TopicFile[] }>("insight.forRef", { project, ref }),
-    remove: (path: string) => h.invoke<{ deleted: string }>("insight.delete", { project, path }),
-    coverage: (refs: string[], files: string[]) => h.invoke<Coverage>("insight.coverage", { project, refs, files }),
-    gate: (q: Selector & { base?: string; files?: string[]; mode?: "lite" | "full" }) => h.invoke<GateResult>("insight.gate", { project, ...q }),
-    shipPrompt: (q: { ref: string; url?: string; title?: string; branch?: string }) => h.invoke<{ text: string; topic: string | null }>("insight.shipPrompt", { project, ...q }),
-    exportTable: (q: Selector & { format?: "mr" | "csv" }) => h.invoke<{ text: string }>("insight.export", { project, ...q }),
+    stale: (topic: string) =>
+      h.invoke<StaleResult>("insight.stale", { project, topic }),
+    file: (path: string) =>
+      h.invoke<FileResult>("insight.file", { project, path }),
+    forRef: (ref: string) =>
+      h.invoke<{ ref: string; topics: TopicFile[] }>("insight.forRef", {
+        project,
+        ref,
+      }),
+    remove: (path: string) =>
+      h.invoke<{ deleted: string }>("insight.delete", { project, path }),
+    coverage: (refs: string[], files: string[]) =>
+      h.invoke<Coverage>("insight.coverage", { project, refs, files }),
+    gate: (
+      q: Selector & { base?: string; files?: string[]; mode?: "lite" | "full" },
+    ) => h.invoke<GateResult>("insight.gate", { project, ...q }),
+    shipPrompt: (q: {
+      ref: string;
+      url?: string;
+      title?: string;
+      branch?: string;
+    }) =>
+      h.invoke<{ text: string; topic: string | null }>("insight.shipPrompt", {
+        project,
+        ...q,
+      }),
+    exportTable: (q: Selector & { format?: "mr" | "csv" }) =>
+      h.invoke<{ text: string }>("insight.export", { project, ...q }),
   };
 }
 
@@ -78,7 +123,13 @@ export type GateResult =
       base: string | null;
       merge_base: string | null;
       head: string | null;
-      checks: { pass: number; fail: number; not_verified: number; touched: string[]; stale: string[] };
+      checks: {
+        pass: number;
+        fail: number;
+        not_verified: number;
+        touched: string[];
+        stale: string[];
+      };
       violations: GateIssue[];
       warnings: GateIssue[];
     }
@@ -104,7 +155,8 @@ export function shown(c: Check): Shown {
   if (c.status === "not_verified") return "not_verified";
   return c.evidence.length && c.checked_at ? c.status : "not_verified";
 }
-export const missingEvidence = (c: Check): boolean => c.status !== "not_verified" && (!c.evidence.length || !c.checked_at);
+export const missingEvidence = (c: Check): boolean =>
+  c.status !== "not_verified" && (!c.evidence.length || !c.checked_at);
 
 export const live = (i: Insight): Check[] => i.checks.filter((c) => !c.retired);
 export const LAYERS: Layer[] = ["fe", "be", "qc", "data", "any"];
@@ -141,46 +193,94 @@ export function supersededBy(i: Insight): Map<string, Decision> {
 }
 
 export const actorName = (a?: Actor): string => a?.name ?? a?.harness ?? "";
-export const shortSha = (s?: string | null): string => String(s ?? "").slice(0, 8);
+export const shortSha = (s?: string | null): string =>
+  String(s ?? "").slice(0, 8);
 
 /**
  * BR-N08 against a given head (an MR's head in the Review lens). Core answers the same question
  * for the checkout; this one has no `covers`, so any other commit needs a new look.
  */
-export function staleAgainst(c: Check, head: string | null | undefined): boolean | null {
+export function staleAgainst(
+  c: Check,
+  head: string | null | undefined,
+): boolean | null {
   if (c.status === "not_verified" || !head) return null;
   if (!c.commit) return null;
   return !(head.startsWith(c.commit) || c.commit.startsWith(head));
 }
 
-export const words = (s: string): number => s.trim().split(/\s+/).filter(Boolean).length;
+export const words = (s: string): number =>
+  s.trim().split(/\s+/).filter(Boolean).length;
 /** BR-N01: the Brief should fit one screen. */
 export const BRIEF_WORDS = 400;
 export function briefWords(i: Insight): number {
   const b = i.brief;
-  return [b.goal, ...(b.actors ?? []), ...(b.in_scope ?? []), ...(b.out_of_scope ?? [])].reduce((n, s) => n + words(s), 0);
+  return [
+    b.goal,
+    ...(b.actors ?? []),
+    ...(b.in_scope ?? []),
+    ...(b.out_of_scope ?? []),
+  ].reduce((n, s) => n + words(s), 0);
 }
 
-export function has(q: string, ...texts: Array<string | null | undefined>): boolean {
+export function has(
+  q: string,
+  ...texts: Array<string | null | undefined>
+): boolean {
   if (!q) return true;
-  return texts.some((x) => String(x ?? "").toLowerCase().includes(q));
+  return texts.some((x) =>
+    String(x ?? "")
+      .toLowerCase()
+      .includes(q),
+  );
 }
 
 // ── Tables for QC (BR-Q08) and the agent ─────────────────────────────────
-const cell = (s: string): string => s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
-const STATUS_TEXT: Record<Shown, string> = { pass: "pass", fail: "fail", not_verified: "not verified" };
+const cell = (s: string): string =>
+  s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+const STATUS_TEXT: Record<Shown, string> = {
+  pass: "pass",
+  fail: "fail",
+  not_verified: "not verified",
+};
 
 /** Columns in this order on every export: ID, Check, Layer, How, Dev, Dev evidence, QC, QC evidence. */
-export const REPORT_COLUMNS = ["ID", "Check", "Layer", "How", "Dev", "Dev evidence", "QC", "QC evidence"] as const;
+export const REPORT_COLUMNS = [
+  "ID",
+  "Check",
+  "Layer",
+  "How",
+  "Dev",
+  "Dev evidence",
+  "QC",
+  "QC evidence",
+] as const;
 
 function reportRow(c: Check): string[] {
-  return [c.id, c.text, c.layer, c.how, STATUS_TEXT[shown(c)], c.evidence.join(" "), "", ""];
+  return [
+    c.id,
+    c.text,
+    c.layer,
+    c.how,
+    STATUS_TEXT[shown(c)],
+    c.evidence.join(" "),
+    "",
+    "",
+  ];
 }
 
-export function reportMarkdown(topic: string, checks: Check[], o: { heading?: string; commit?: string | null; env?: string | null } = {}): string {
+export function reportMarkdown(
+  topic: string,
+  checks: Check[],
+  o: { heading?: string; commit?: string | null; env?: string | null } = {},
+): string {
   const n = count(checks);
   const head = o.heading ?? `### QC report: ${topic}`;
-  const meta = [o.commit ? `commit \`${shortSha(o.commit)}\`` : "", o.env ? `env ${o.env}` : "", `${n.pass} pass · ${n.fail} fail · ${n.not_verified} not verified`]
+  const meta = [
+    o.commit ? `commit \`${shortSha(o.commit)}\`` : "",
+    o.env ? `env ${o.env}` : "",
+    `${n.pass} pass · ${n.fail} fail · ${n.not_verified} not verified`,
+  ]
     .filter(Boolean)
     .join(" · ");
   return [
@@ -196,12 +296,24 @@ export function reportMarkdown(topic: string, checks: Check[], o: { heading?: st
 
 /** UTF-8 with a BOM so spreadsheets read Vietnamese right (BR-Q08). */
 export function reportCsv(checks: Check[]): string {
-  const q = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const q = (s: string) =>
+    /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   return `\uFEFF${[REPORT_COLUMNS.join(","), ...checks.map((c) => reportRow(c).map(q).join(","))].join("\r\n")}\r\n`;
 }
 
-export function checklist(topic: string, checks: Check[], heading?: string): string {
-  return [heading ?? `### Checklist: ${topic}`, "", ...checks.map((c) => `- [${shown(c) === "pass" ? "x" : " "}] ${c.id} · ${c.text}${c.how ? ` (${c.how})` : ""}`)].join("\n");
+export function checklist(
+  topic: string,
+  checks: Check[],
+  heading?: string,
+): string {
+  return [
+    heading ?? `### Checklist: ${topic}`,
+    "",
+    ...checks.map(
+      (c) =>
+        `- [${shown(c) === "pass" ? "x" : " "}] ${c.id} · ${c.text}${c.how ? ` (${c.how})` : ""}`,
+    ),
+  ].join("\n");
 }
 
 export interface HandOpts {
@@ -213,19 +325,39 @@ export interface HandOpts {
 function where(o: HandOpts): string[] {
   const e = o.env;
   return [
-    o.mr ? `Verify the code of merge request ${o.mr.key} (branch ${o.mr.branch}, commit ${shortSha(o.mr.sha) || "?"}): ${o.mr.url}` : "",
-    e ? [`Environment: ${e.name}`, e.url, e.account ? `log in as ${e.account}` : ""].filter(Boolean).join(" · ") : "",
-    e?.account ? "Use the credentials already available for that account (a vault, a CLI session). Never print, ask for or write down a password." : "",
+    o.mr
+      ? `Verify the code of merge request ${o.mr.key} (branch ${o.mr.branch}, commit ${shortSha(o.mr.sha) || "?"}): ${o.mr.url}`
+      : "",
+    e
+      ? [
+          `Environment: ${e.name}`,
+          e.url,
+          e.account ? `log in as ${e.account}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "",
+    e?.account
+      ? "Use the credentials already available for that account (a vault, a CLI session). Never print, ask for or write down a password."
+      : "",
   ].filter(Boolean);
 }
 
 /** Verify checks for real and write the verdicts back into insight.json (BR-N03, BR-N04). */
-export function verifyPrompt(topic: string, checks: Check[], o: HandOpts): string {
+export function verifyPrompt(
+  topic: string,
+  checks: Check[],
+  o: HandOpts,
+): string {
   return [
     `Verify these ${checks.length} checks of the insight "${topic}" and record the results.`,
     ...where(o),
     `File: ${o.file}`,
-    ...(checks.length > 30 ? [checks.map((c) => c.id).join(", ")] : checks.map((c) => `- ${c.id} · ${c.text}${c.how ? ` · ${c.how}` : ""}`)),
+    ...(checks.length > 30
+      ? [checks.map((c) => c.id).join(", ")]
+      : checks.map(
+          (c) => `- ${c.id} · ${c.text}${c.how ? ` · ${c.how}` : ""}`,
+        )),
     "For each check:",
     "1. Prove it for real, the way its `how` says: the UI in a browser, the API over HTTP, a test, a reconciliation. A result read from code alone is not a pass.",
     "2. Set status to pass or fail, with evidence (links or paths), checked_at (ISO time), commit (the SHA under test) and by. Keep the id and text.",
@@ -235,7 +367,11 @@ export function verifyPrompt(topic: string, checks: Check[], o: HandOpts): strin
 }
 
 /** Answer or chase open items. */
-export function openItemsPrompt(topic: string, items: OpenItem[], o: HandOpts): string {
+export function openItemsPrompt(
+  topic: string,
+  items: OpenItem[],
+  o: HandOpts,
+): string {
   return [
     `These ${items.length} open items of the insight "${topic}" are still open.`,
     `File: ${o.file}`,
@@ -246,7 +382,11 @@ export function openItemsPrompt(topic: string, items: OpenItem[], o: HandOpts): 
 }
 
 /** Find what in the Brief has no check yet and write checks for it (BR-N02). */
-export function writeChecksPrompt(topic: string, i: Insight, o: HandOpts): string {
+export function writeChecksPrompt(
+  topic: string,
+  i: Insight,
+  o: HandOpts,
+): string {
   return [
     `Review the checks of the insight "${topic}" against its Brief and sources.`,
     `File: ${o.file}`,
@@ -269,15 +409,22 @@ const ENV_KEY = "seamdeck.insight.env:";
 export function loadEnvs(project: string): { list: Env[]; pick: string } {
   try {
     const v = JSON.parse(localStorage.getItem(ENV_KEY + project) ?? "null");
-    if (v && Array.isArray(v.list)) return { list: v.list, pick: String(v.pick ?? "") };
+    if (v && Array.isArray(v.list))
+      return { list: v.list, pick: String(v.pick ?? "") };
   } catch {
     // a broken entry is ignored
   }
   return { list: [], pick: "" };
 }
-export function saveEnvs(project: string, v: { list: Env[]; pick: string }): void {
+export function saveEnvs(
+  project: string,
+  v: { list: Env[]; pick: string },
+): void {
   // never a secret: a field that looks like one is dropped (AC-I07)
-  const clean = { pick: v.pick, list: v.list.map(({ name, url, account }) => ({ name, url, account })) };
+  const clean = {
+    pick: v.pick,
+    list: v.list.map(({ name, url, account }) => ({ name, url, account })),
+  };
   localStorage.setItem(ENV_KEY + project, JSON.stringify(clean));
 }
 
@@ -286,11 +433,15 @@ export type DiagramKind = "mermaid" | "svg" | "png" | "html" | "excalidraw";
 export function diagramKind(file: string): DiagramKind | null {
   const ext = file.split(".").pop()?.toLowerCase();
   if (ext === "mmd" || ext === "mermaid") return "mermaid";
-  if (ext === "svg" || ext === "png" || ext === "html" || ext === "excalidraw") return ext;
+  if (ext === "svg" || ext === "png" || ext === "html" || ext === "excalidraw")
+    return ext;
   return null;
 }
 /** "auth-flow.mmd" → "Auth flow". */
 export function diagramTitle(file: string): string {
-  const base = file.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+  const base = file
+    .replace(/\.[^.]+$/, "")
+    .replace(/[-_]+/g, " ")
+    .trim();
   return base ? base[0]?.toUpperCase() + base.slice(1) : file;
 }

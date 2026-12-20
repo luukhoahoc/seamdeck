@@ -1,12 +1,59 @@
-import { ArrowRight, Calendar, CheckSquare, ChevronRight, Flag, Folder, GitBranch, Lock, MessageSquare, RefreshCw, User } from "lucide-react";
+import {
+  ArrowRight,
+  Calendar,
+  CheckSquare,
+  ChevronRight,
+  Flag,
+  Folder,
+  GitBranch,
+  Lock,
+  MessageSquare,
+  RefreshCw,
+  User,
+} from "lucide-react";
 import { ProofChip } from "../../insight/ProofChip";
 import type { TopicSummary } from "../../insight/overview";
-import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type MessageKey, type Translate, useT, uiLocale } from "../../i18n";
-import { Avatars, Label, LabelDot, MrGlyph, PipeGlyph, PriorityIcon, StatusIcon } from "../../kit/visual";
+import {
+  Avatars,
+  Label,
+  LabelDot,
+  MrGlyph,
+  PipeGlyph,
+  PriorityIcon,
+  StatusIcon,
+} from "../../kit/visual";
 import { ago } from "../board";
-import { DAY_PX, type Zoom, bounds, spanOf, startOfDay, ticks, xOf } from "../gantt";
-import { type Issue, type IssueGroup, type IssueGroupBy, type MrGroupBy, type MrView, PRIORITY_KEYS, fmtDuration, labelText, pipeTitle, pretty, splitLabel } from "../model";
+import {
+  DAY_PX,
+  type Zoom,
+  bounds,
+  spanOf,
+  startOfDay,
+  ticks,
+  xOf,
+} from "../gantt";
+import {
+  type Issue,
+  type IssueGroup,
+  type IssueGroupBy,
+  type MrGroupBy,
+  type MrView,
+  PRIORITY_KEYS,
+  fmtDuration,
+  labelText,
+  pipeTitle,
+  pretty,
+  splitLabel,
+} from "../model";
 import type { Pipeline, Tone } from "../review";
 import { fullDate, statusText } from "./drawer";
 
@@ -14,7 +61,11 @@ const MAX_LABELS = 2;
 const names = (it: Issue) => it.people.map((p) => p.name || p.username);
 
 export const groupName = (t: Translate, g: IssueGroup): string =>
-  g.level != null ? t(PRIORITY_KEYS[g.level]) : g.nameKey ? t(g.nameKey, { scope: g.name.toLowerCase() }) : g.name;
+  g.level != null
+    ? t(PRIORITY_KEYS[g.level])
+    : g.nameKey
+      ? t(g.nameKey, { scope: g.name.toLowerCase() })
+      : g.name;
 
 function Due({ date, closed }: { date: string | null; closed: boolean }) {
   const t = useT();
@@ -22,7 +73,14 @@ function Due({ date, closed }: { date: string | null; closed: boolean }) {
   const d = new Date(date.length === 10 ? `${date}T00:00:00` : date);
   const late = d.getTime() < startOfDay(new Date()).getTime();
   return (
-    <span className={late ? "sd-due sd-due-late" : "sd-due"} title={late ? `${t("drawer.overdue")} · ${d.toLocaleDateString(uiLocale())}` : d.toLocaleDateString(uiLocale())}>
+    <span
+      className={late ? "sd-due sd-due-late" : "sd-due"}
+      title={
+        late
+          ? `${t("drawer.overdue")} · ${d.toLocaleDateString(uiLocale())}`
+          : d.toLocaleDateString(uiLocale())
+      }
+    >
       <Calendar className="sd-icon" />
       {d.toLocaleDateString(uiLocale(), { day: "numeric", month: "short" })}
     </span>
@@ -32,16 +90,35 @@ function Due({ date, closed }: { date: string | null; closed: boolean }) {
 export function GroupGlyph({ g, by }: { g: IssueGroup; by: IssueGroupBy }) {
   if (by === "status") return <StatusIcon kind={g.kind ?? "todo"} />;
   if (by === "priority") return <PriorityIcon level={g.level ?? 4} />;
-  if (by === "assignee") return g.person ? <Avatars names={[g.person.name || g.person.username]} /> : <User className="sd-icon sd-muted" />;
+  if (by === "assignee")
+    return g.person ? (
+      <Avatars names={[g.person.name || g.person.username]} />
+    ) : (
+      <User className="sd-icon sd-muted" />
+    );
   if (by === "milestone") return <Flag className="sd-icon sd-muted" />;
   if (by.startsWith("label:") && g.label) return <LabelDot name={g.label} />;
   return <Folder className="sd-icon sd-muted" />;
 }
 
-function GroupHead(props: { open: boolean; onToggle: () => void; glyph: React.ReactNode; name: string; count: number }) {
+function GroupHead(props: {
+  open: boolean;
+  onToggle: () => void;
+  glyph: React.ReactNode;
+  name: string;
+  count: number;
+}) {
   return (
-    <button type="button" className="sd-group" aria-expanded={props.open} onClick={props.onToggle}>
-      <ChevronRight className="sd-icon sd-icon-xs sd-caret" data-open={props.open} />
+    <button
+      type="button"
+      className="sd-group"
+      aria-expanded={props.open}
+      onClick={props.onToggle}
+    >
+      <ChevronRight
+        className="sd-icon sd-icon-xs sd-caret"
+        data-open={props.open}
+      />
       {props.glyph}
       <span className="sd-group-name">{props.name}</span>
       <span className="sd-nav-count">{props.count}</span>
@@ -55,13 +132,23 @@ function GroupHead(props: { open: boolean; onToggle: () => void; glyph: React.Re
 const listCols = (items: Issue[]) => ({
   tasks: items.some((i) => i.tasks),
   due: items.some((i) => i.due && !i.closed),
-  comments: items.filter((i) => i.comments > 0).length >= Math.max(1, items.length * 0.15),
+  comments:
+    items.filter((i) => i.comments > 0).length >=
+    Math.max(1, items.length * 0.15),
   milestone: items.some((i) => i.milestone),
   people: items.some((i) => i.people.length),
 });
 type Cols = ReturnType<typeof listCols>;
 
-const IssueRow = memo(function IssueRow(props: { it: Issue; active: boolean; cursor: boolean; onOpen: (id: string) => void; showRepo: boolean; cols: Cols; proof: TopicSummary | null }) {
+const IssueRow = memo(function IssueRow(props: {
+  it: Issue;
+  active: boolean;
+  cursor: boolean;
+  onOpen: (id: string) => void;
+  showRepo: boolean;
+  cols: Cols;
+  proof: TopicSummary | null;
+}) {
   const t = useT();
   const { it, cols } = props;
   return (
@@ -75,22 +162,34 @@ const IssueRow = memo(function IssueRow(props: { it: Issue; active: boolean; cur
       onClick={() => props.onOpen(it.id)}
     >
       <PriorityIcon level={it.priority} title={t(PRIORITY_KEYS[it.priority])} />
-      <span className="sd-key">{props.showRepo ? it.key : it.number != null ? `#${it.number}` : it.key}</span>
+      <span className="sd-key">
+        {props.showRepo ? it.key : it.number != null ? `#${it.number}` : it.key}
+      </span>
       <StatusIcon kind={it.status.kind} title={it.status.name} />
       <span className="sd-row-title">
-        {it.confidential ? <Lock className="sd-icon sd-icon-xs sd-muted" aria-label={t("issue.confidential")} /> : null}
+        {it.confidential ? (
+          <Lock
+            className="sd-icon sd-icon-xs sd-muted"
+            aria-label={t("issue.confidential")}
+          />
+        ) : null}
         <span className="sd-ellipsis">{it.title}</span>
         <span className="sd-labels sd-hide-narrow">
           {it.tags.slice(0, MAX_LABELS).map((l) => (
             <Label key={l} name={l} text={labelText(l)} />
           ))}
-          {it.tags.length > MAX_LABELS ? <span className="sd-more">+{it.tags.length - MAX_LABELS}</span> : null}
+          {it.tags.length > MAX_LABELS ? (
+            <span className="sd-more">+{it.tags.length - MAX_LABELS}</span>
+          ) : null}
         </span>
       </span>
       <span className="sd-row-side">
         {props.proof ? <ProofChip s={props.proof} /> : null}
         {cols.milestone ? (
-          <span className="sd-cell sd-cell-ms sd-hide-narrow" title={it.milestone?.title}>
+          <span
+            className="sd-cell sd-cell-ms sd-hide-narrow"
+            title={it.milestone?.title}
+          >
             {it.milestone ? (
               <>
                 <Flag className="sd-icon sd-icon-xs" />
@@ -100,7 +199,17 @@ const IssueRow = memo(function IssueRow(props: { it: Issue; active: boolean; cur
           </span>
         ) : null}
         {cols.tasks ? (
-          <span className="sd-cell sd-num sd-hide-narrow" title={it.tasks ? t("issue.tasks", { done: it.tasks.done, count: it.tasks.count }) : undefined}>
+          <span
+            className="sd-cell sd-num sd-hide-narrow"
+            title={
+              it.tasks
+                ? t("issue.tasks", {
+                    done: it.tasks.done,
+                    count: it.tasks.count,
+                  })
+                : undefined
+            }
+          >
             {it.tasks ? (
               <>
                 <CheckSquare className="sd-icon sd-icon-xs" />
@@ -129,7 +238,16 @@ const IssueRow = memo(function IssueRow(props: { it: Issue; active: boolean; cur
             <Avatars names={names(it)} max={2} />
           </span>
         ) : null}
-        <time className="sd-cell sd-num sd-muted sd-cell-time" title={t("meta.updatedAt", { when: fullDate(it.updatedAt) })}>
+        <span
+          className="sd-cell sd-slot-people sd-hide-narrow"
+          title={t("meta.by", { name: it.authorP?.name || it.author })}
+        >
+          <Avatars names={[it.authorP?.name || it.author]} max={1} />
+        </span>
+        <time
+          className="sd-cell sd-num sd-muted sd-cell-time"
+          title={t("meta.updatedAt", { when: fullDate(it.updatedAt) })}
+        >
           {ago(it.updatedAt)}
         </time>
       </span>
@@ -149,7 +267,10 @@ export function IssueList(props: {
   proof?: (it: Issue) => TopicSummary | null;
 }) {
   const t = useT();
-  const cols = useMemo(() => listCols(props.groups.flatMap((g) => g.items)), [props.groups]);
+  const cols = useMemo(
+    () => listCols(props.groups.flatMap((g) => g.items)),
+    [props.groups],
+  );
   return (
     <div className="sd-list" role="list" aria-label={t("view.kind.issues")}>
       {props.groups.map((g) => {
@@ -157,7 +278,13 @@ export function IssueList(props: {
         return (
           <section key={g.key} aria-label={groupName(t, g)}>
             {props.by !== "none" ? (
-              <GroupHead open={!shut} onToggle={() => props.onToggle(g.key)} glyph={<GroupGlyph g={g} by={props.by} />} name={groupName(t, g)} count={g.items.length} />
+              <GroupHead
+                open={!shut}
+                onToggle={() => props.onToggle(g.key)}
+                glyph={<GroupGlyph g={g} by={props.by} />}
+                name={groupName(t, g)}
+                count={g.items.length}
+              />
             ) : null}
             {shut
               ? null
@@ -194,8 +321,15 @@ const cardLabel = (l: string) => {
 /** "group/very-long-project#97" → a short repo name that truncates, then "#97" that never does. */
 function CardKey({ it, showRepo }: { it: Issue; showRepo: boolean }) {
   const n = it.number != null ? `#${it.number}` : null;
-  if (!n) return <span className="sd-key" title={it.key}>{it.key}</span>;
-  const repo = showRepo ? it.key.slice(0, it.key.lastIndexOf("#")).split("/").pop() : "";
+  if (!n)
+    return (
+      <span className="sd-key" title={it.key}>
+        {it.key}
+      </span>
+    );
+  const repo = showRepo
+    ? it.key.slice(0, it.key.lastIndexOf("#")).split("/").pop()
+    : "";
   return (
     <span className="sd-key" title={it.key}>
       {repo ? <span className="sd-key-repo">{repo}</span> : null}
@@ -231,10 +365,16 @@ export function IssueBoard(props: {
   };
 
   const onKey = (e: KeyboardEvent, it: Issue) => {
-    if (!movable || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    if (
+      !movable ||
+      !e.altKey ||
+      (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+    )
+      return;
     e.preventDefault();
     e.stopPropagation();
-    const to = cols[cols.indexOf(it.status.key) + (e.key === "ArrowLeft" ? -1 : 1)];
+    const to =
+      cols[cols.indexOf(it.status.key) + (e.key === "ArrowLeft" ? -1 : 1)];
     if (to) props.onMove(it, to);
   };
 
@@ -246,7 +386,11 @@ export function IssueBoard(props: {
           <section
             key={g.key}
             // An empty column folds to a strip (Linear-style) and opens again while a card is dragged.
-            className={g.items.length === 0 && drag === null ? "sd-col sd-col-slim" : "sd-col"}
+            className={
+              g.items.length === 0 && drag === null
+                ? "sd-col sd-col-slim"
+                : "sd-col"
+            }
             aria-label={groupName(t, g)}
             data-drop={over === g.key && drag !== null}
             onDragOver={(e) => {
@@ -255,11 +399,14 @@ export function IssueBoard(props: {
               setOver(g.key);
             }}
             onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null);
+              if (!e.currentTarget.contains(e.relatedTarget as Node))
+                setOver(null);
             }}
             onDrop={(e) => {
               e.preventDefault();
-              const it = props.groups.flatMap((x) => x.items).find((y) => y.id === drag);
+              const it = props.groups
+                .flatMap((x) => x.items)
+                .find((y) => y.id === drag);
               setDrag(null);
               setOver(null);
               if (it && it.status.key !== g.key) props.onMove(it, g.key);
@@ -271,8 +418,14 @@ export function IssueBoard(props: {
               <span className="sd-nav-count">{g.items.length}</span>
             </header>
             <div className="sd-col-list">
-              {g.items.length === 0 && !(drag !== null && over === g.key) ? <div className="sd-col-empty">{t("board.empty")}</div> : null}
-              {drag !== null && over === g.key ? <div className="sd-col-empty sd-col-drop">{t("board.dropTo", { column: groupName(t, g) })}</div> : null}
+              {g.items.length === 0 && !(drag !== null && over === g.key) ? (
+                <div className="sd-col-empty">{t("board.empty")}</div>
+              ) : null}
+              {drag !== null && over === g.key ? (
+                <div className="sd-col-empty sd-col-drop">
+                  {t("board.dropTo", { column: groupName(t, g) })}
+                </div>
+              ) : null}
               {shown.map((it) => (
                 <button
                   key={it.id}
@@ -297,20 +450,47 @@ export function IssueBoard(props: {
                   onClick={() => props.onOpen(it.id)}
                 >
                   <span className="sd-tcard-top">
-                    {props.by !== "status" ? <StatusIcon kind={it.status.kind} title={it.status.name} /> : null}
-                    {it.priority < 4 ? <PriorityIcon level={it.priority} title={t(PRIORITY_KEYS[it.priority])} /> : null}
+                    {props.by !== "status" ? (
+                      <StatusIcon
+                        kind={it.status.kind}
+                        title={it.status.name}
+                      />
+                    ) : null}
+                    {it.priority < 4 ? (
+                      <PriorityIcon
+                        level={it.priority}
+                        title={t(PRIORITY_KEYS[it.priority])}
+                      />
+                    ) : null}
                     <CardKey it={it} showRepo={props.showRepo} />
                     {proof(it)}
-                    {props.busy.has(it.id) ? <RefreshCw className="sd-icon sd-icon-xs sd-spin" aria-label={t("board.saving")} /> : null}
+                    {props.busy.has(it.id) ? (
+                      <RefreshCw
+                        className="sd-icon sd-icon-xs sd-spin"
+                        aria-label={t("board.saving")}
+                      />
+                    ) : null}
                   </span>
                   <span className="sd-tcard-title">{it.title}</span>
-                  {it.tags.length || (it.due && !it.closed) || it.people.length ? (
+                  {it.tags.length ||
+                  (it.due && !it.closed) ||
+                  it.people.length ? (
                     <span className="sd-tcard-foot">
                       <span className="sd-labels">
                         {it.tags.slice(0, CARD_LABELS).map((l) => (
                           <Label key={l} name={l} text={cardLabel(l)} />
                         ))}
-                        {it.tags.length > CARD_LABELS ? <span className="sd-more" title={it.tags.slice(CARD_LABELS).map(labelText).join(", ")}>+{it.tags.length - CARD_LABELS}</span> : null}
+                        {it.tags.length > CARD_LABELS ? (
+                          <span
+                            className="sd-more"
+                            title={it.tags
+                              .slice(CARD_LABELS)
+                              .map(labelText)
+                              .join(", ")}
+                          >
+                            +{it.tags.length - CARD_LABELS}
+                          </span>
+                        ) : null}
                       </span>
                       <Due date={it.due} closed={it.closed} />
                       <Avatars names={names(it)} max={2} />
@@ -319,8 +499,19 @@ export function IssueBoard(props: {
                 </button>
               ))}
               {g.items.length > shown.length ? (
-                <button type="button" className="sd-btn sd-btn-ghost sd-more-btn" onClick={() => setLimit((l) => ({ ...l, [g.key]: shown.length + CARD_PAGE }))}>
-                  {t("board.showMore", { n: Math.min(CARD_PAGE, g.items.length - shown.length) })}
+                <button
+                  type="button"
+                  className="sd-btn sd-btn-ghost sd-more-btn"
+                  onClick={() =>
+                    setLimit((l) => ({
+                      ...l,
+                      [g.key]: shown.length + CARD_PAGE,
+                    }))
+                  }
+                >
+                  {t("board.showMore", {
+                    n: Math.min(CARD_PAGE, g.items.length - shown.length),
+                  })}
                 </button>
               ) : null}
             </div>
@@ -334,12 +525,34 @@ export function IssueBoard(props: {
 // ── Timeline ──────────────────────────────────────────────────────────────
 
 /** Gantt by group: a due date anchors a bar; otherwise creation → closure, ≥ 3 days (BR-W08). */
-export function IssueTimeline(props: { groups: IssueGroup[]; by: IssueGroupBy; zoom: Zoom; todayTick: number; openId: string | null; onOpen: (id: string) => void }) {
+export function IssueTimeline(props: {
+  groups: IssueGroup[];
+  by: IssueGroupBy;
+  zoom: Zoom;
+  todayTick: number;
+  openId: string | null;
+  onOpen: (id: string) => void;
+}) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
-  const all = useMemo(() => props.groups.flatMap((g) => g.items), [props.groups]);
-  const spans = useMemo(() => new Map(all.map((x) => [x.id, spanOf({ ...x, dueDate: x.due ?? x.milestone?.due ?? x.dueDate })])), [all]);
-  const { min, max: tight } = useMemo(() => bounds([...spans.values()]), [spans]);
+  const all = useMemo(
+    () => props.groups.flatMap((g) => g.items),
+    [props.groups],
+  );
+  const spans = useMemo(
+    () =>
+      new Map(
+        all.map((x) => [
+          x.id,
+          spanOf({ ...x, dueDate: x.due ?? x.milestone?.due ?? x.dueDate }),
+        ]),
+      ),
+    [all],
+  );
+  const { min, max: tight } = useMemo(
+    () => bounds([...spans.values()]),
+    [spans],
+  );
   // The chart fills the pane: a short range gets more calendar, not an empty strip.
   const [room, setRoom] = useState(0);
   useEffect(() => {
@@ -354,11 +567,22 @@ export function IssueTimeline(props: { groups: IssueGroup[]; by: IssueGroupBy; z
     return () => ro.disconnect();
   }, []);
   const max = useMemo(() => {
-    const need = room - ((tight.getTime() - min.getTime()) / 86400000) * DAY_PX[props.zoom];
-    return need > 0 ? new Date(tight.getTime() + Math.ceil(need / DAY_PX[props.zoom]) * 86400000) : tight;
+    const need =
+      room -
+      ((tight.getTime() - min.getTime()) / 86400000) * DAY_PX[props.zoom];
+    return need > 0
+      ? new Date(
+          tight.getTime() + Math.ceil(need / DAY_PX[props.zoom]) * 86400000,
+        )
+      : tight;
   }, [tight, min, room, props.zoom]);
-  const width = Math.ceil(((max.getTime() - min.getTime()) / 86400000) * DAY_PX[props.zoom]);
-  const grid = useMemo(() => ticks(min, max, props.zoom), [min, max, props.zoom]);
+  const width = Math.ceil(
+    ((max.getTime() - min.getTime()) / 86400000) * DAY_PX[props.zoom],
+  );
+  const grid = useMemo(
+    () => ticks(min, max, props.zoom),
+    [min, max, props.zoom],
+  );
   const today = xOf(new Date(), min, props.zoom);
   const now = startOfDay(new Date());
 
@@ -373,9 +597,15 @@ export function IssueTimeline(props: { groups: IssueGroup[]; by: IssueGroupBy; z
         ? `Q${Math.floor(d.getMonth() / 3) + 1} ${d.getFullYear()}`
         : d.toLocaleDateString(uiLocale(), { month: "short" })
       : props.zoom === "month"
-        ? d.toLocaleDateString(uiLocale(), major ? { month: "short", year: "numeric" } : { month: "short" })
+        ? d.toLocaleDateString(
+            uiLocale(),
+            major ? { month: "short", year: "numeric" } : { month: "short" },
+          )
         : major
-          ? d.toLocaleDateString(uiLocale(), { month: "short", ...(d.getMonth() === 0 ? { year: "numeric" } : {}) })
+          ? d.toLocaleDateString(uiLocale(), {
+              month: "short",
+              ...(d.getMonth() === 0 ? { year: "numeric" } : {}),
+            })
           : String(d.getDate());
 
   const grouped = props.by !== "none";
@@ -393,7 +623,14 @@ export function IssueTimeline(props: { groups: IssueGroup[]; by: IssueGroupBy; z
               </div>
             ) : null}
             {g.items.map((x) => (
-              <button key={x.id} type="button" data-row={x.id} className="sd-tl-name" aria-current={props.openId === x.id || undefined} onClick={() => props.onOpen(x.id)}>
+              <button
+                key={x.id}
+                type="button"
+                data-row={x.id}
+                className="sd-tl-name"
+                aria-current={props.openId === x.id || undefined}
+                onClick={() => props.onOpen(x.id)}
+              >
                 <CardKey it={x} showRepo />
                 <span className="sd-ellipsis">{x.title}</span>
               </button>
@@ -404,7 +641,15 @@ export function IssueTimeline(props: { groups: IssueGroup[]; by: IssueGroupBy; z
       <div className="sd-tl-canvas" style={{ width }}>
         <div className="sd-tl-head sd-tl-scale">
           {grid.map((g) => (
-            <span key={g.date.getTime()} className={g.major ? "sd-tl-tick-label sd-tl-tick-major" : "sd-tl-tick-label"} style={{ left: g.x }}>
+            <span
+              key={g.date.getTime()}
+              className={
+                g.major
+                  ? "sd-tl-tick-label sd-tl-tick-major"
+                  : "sd-tl-tick-label"
+              }
+              style={{ left: g.x }}
+            >
               {fmt(g.date, g.major)}
             </span>
           ))}
@@ -414,7 +659,13 @@ export function IssueTimeline(props: { groups: IssueGroup[]; by: IssueGroupBy; z
         </div>
         <div className="sd-tl-body">
           {grid.map((g) => (
-            <div key={g.date.getTime()} className={g.major ? "sd-tl-tick sd-tl-tick-strong" : "sd-tl-tick"} style={{ left: g.x }} />
+            <div
+              key={g.date.getTime()}
+              className={
+                g.major ? "sd-tl-tick sd-tl-tick-strong" : "sd-tl-tick"
+              }
+              style={{ left: g.x }}
+            />
           ))}
           <div className="sd-tl-today" style={{ left: today }} />
           {props.groups.map((g) => (
@@ -448,7 +699,11 @@ export function IssueTimeline(props: { groups: IssueGroup[]; by: IssueGroupBy; z
                     {inside || room < 48 ? null : (
                       <span
                         className={flip ? "sd-tl-out sd-tl-out-l" : "sd-tl-out"}
-                        style={flip ? { right: width - left + 6, maxWidth: room } : { left: left + w + 6, maxWidth: room }}
+                        style={
+                          flip
+                            ? { right: width - left + 6, maxWidth: room }
+                            : { left: left + w + 6, maxWidth: room }
+                        }
                       >
                         {x.title}
                       </span>
@@ -475,9 +730,17 @@ export interface MrGroup {
 }
 
 const TONE_ORDER: Record<string, number> = { ok: 0, warn: 1, bad: 2, idle: 3 };
-export function groupMrs(items: MrView[], by: MrGroupBy, t: Translate): MrGroup[] {
+export function groupMrs(
+  items: MrView[],
+  by: MrGroupBy,
+  t: Translate,
+): MrGroup[] {
   const g = new Map<string, MrGroup>();
-  const add = (key: string, meta: Omit<MrGroup, "key" | "items">, m: MrView) => {
+  const add = (
+    key: string,
+    meta: Omit<MrGroup, "key" | "items">,
+    m: MrView,
+  ) => {
     let x = g.get(key);
     if (!x) g.set(key, (x = { key, ...meta, items: [] }));
     x.items.push(m);
@@ -485,19 +748,53 @@ export function groupMrs(items: MrView[], by: MrGroupBy, t: Translate): MrGroup[
   for (const m of items) {
     if (by === "status") {
       const k = m.draft ? "draft" : m.status;
-      add(k, { name: m.draft ? t("mr.draft") : statusText(t, "mr.status", m.status), tone: m.draft ? "idle" : m.tone }, m);
-    } else if (by === "author") add(m.author, { name: m.authorP?.name || m.author, person: m.authorP?.name || m.author }, m);
+      add(
+        k,
+        {
+          name: m.draft ? t("mr.draft") : statusText(t, "mr.status", m.status),
+          tone: m.draft ? "idle" : m.tone,
+        },
+        m,
+      );
+    } else if (by === "author")
+      add(
+        m.author,
+        {
+          name: m.authorP?.name || m.author,
+          person: m.authorP?.name || m.author,
+        },
+        m,
+      );
     else if (by === "target") add(m.target, { name: m.target }, m);
-    else if (by === "project") add(m.repo, { name: m.repo || t("group.noProject") }, m);
+    else if (by === "project")
+      add(m.repo, { name: m.repo || t("group.noProject") }, m);
     else add("all", { name: t("group.all") }, m);
   }
   const out = [...g.values()];
-  if (by === "status") out.sort((a, b) => Number(a.key === "draft") - Number(b.key === "draft") || (TONE_ORDER[a.tone ?? "idle"] ?? 3) - (TONE_ORDER[b.tone ?? "idle"] ?? 3) || a.name.localeCompare(b.name));
-  else out.sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
+  if (by === "status")
+    out.sort(
+      (a, b) =>
+        Number(a.key === "draft") - Number(b.key === "draft") ||
+        (TONE_ORDER[a.tone ?? "idle"] ?? 3) -
+          (TONE_ORDER[b.tone ?? "idle"] ?? 3) ||
+        a.name.localeCompare(b.name),
+    );
+  else
+    out.sort(
+      (a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name),
+    );
   return out;
 }
 
-const MrRow = memo(function MrRow(props: { m: MrView; active: boolean; cursor: boolean; onOpen: (id: string) => void; showStatus: boolean; showRepo: boolean; proof: TopicSummary | null }) {
+const MrRow = memo(function MrRow(props: {
+  m: MrView;
+  active: boolean;
+  cursor: boolean;
+  onOpen: (id: string) => void;
+  showStatus: boolean;
+  showRepo: boolean;
+  proof: TopicSummary | null;
+}) {
   const t = useT();
   const { m } = props;
   return (
@@ -511,20 +808,33 @@ const MrRow = memo(function MrRow(props: { m: MrView; active: boolean; cursor: b
       onClick={() => props.onOpen(m.id)}
     >
       <span aria-hidden="true" />
-      <span className="sd-key">{props.showRepo || m.number == null ? m.key : `${m.key.includes("#") ? "#" : "!"}${m.number}`}</span>
+      <span className="sd-key">
+        {props.showRepo || m.number == null
+          ? m.key
+          : `${m.key.includes("#") ? "#" : "!"}${m.number}`}
+      </span>
       <MrGlyph state={m.state} draft={m.draft} tone={m.tone} />
       <span className="sd-row-title">
         {m.draft ? <span className="sd-tag">{t("mr.draft")}</span> : null}
         <span className="sd-ellipsis" title={m.title}>
-          {m.draft ? m.title.replace(/^\s*(\[draft\]|draft:|wip:)\s*/i, "") : m.title}
+          {m.draft
+            ? m.title.replace(/^\s*(\[draft\]|draft:|wip:)\s*/i, "")
+            : m.title}
         </span>
-        <span className="sd-branch sd-hide-narrow" title={`${m.source} → ${m.target}`}>
+        <span
+          className="sd-branch sd-hide-narrow"
+          title={`${m.source} → ${m.target}`}
+        >
           {m.source}
         </span>
       </span>
       <span className="sd-row-side">
         {props.proof ? <ProofChip s={props.proof} /> : null}
-        {props.showStatus ? <span className={`sd-pill sd-tone-${m.tone} sd-hide-narrow`}>{statusText(t, "mr.status", m.status)}</span> : null}
+        {props.showStatus ? (
+          <span className={`sd-pill sd-tone-${m.tone} sd-hide-narrow`}>
+            {statusText(t, "mr.status", m.status)}
+          </span>
+        ) : null}
         <span className="sd-cell sd-num sd-cell-sm sd-hide-narrow">
           {m.comments > 0 ? (
             <>
@@ -533,13 +843,28 @@ const MrRow = memo(function MrRow(props: { m: MrView; active: boolean; cursor: b
             </>
           ) : null}
         </span>
-        <span className="sd-cell sd-slot-icon" title={m.pipeline ? statusText(t, "pipe.status", m.pipeline.status) : undefined}>
-          {m.pipeline ? <PipeGlyph status={m.pipeline.status} tone={m.pipeline.tone} /> : null}
+        <span
+          className="sd-cell sd-slot-icon"
+          title={
+            m.pipeline
+              ? statusText(t, "pipe.status", m.pipeline.status)
+              : undefined
+          }
+        >
+          {m.pipeline ? (
+            <PipeGlyph status={m.pipeline.status} tone={m.pipeline.tone} />
+          ) : null}
         </span>
-        <span className="sd-cell sd-slot-people" title={t("meta.by", { name: m.authorP?.name || m.author })}>
+        <span
+          className="sd-cell sd-slot-people"
+          title={t("meta.by", { name: m.authorP?.name || m.author })}
+        >
           <Avatars names={[m.authorP?.name || m.author]} />
         </span>
-        <time className="sd-cell sd-num sd-muted sd-cell-time" title={t("meta.updatedAt", { when: fullDate(m.updatedAt) })}>
+        <time
+          className="sd-cell sd-num sd-muted sd-cell-time"
+          title={t("meta.updatedAt", { when: fullDate(m.updatedAt) })}
+        >
           {ago(m.updatedAt)}
         </time>
       </span>
@@ -587,7 +912,16 @@ export function MrList(props: {
             {shut
               ? null
               : g.items.map((m) => (
-                  <MrRow key={m.id} m={m} active={props.openId === m.id} cursor={props.cursor === m.id} onOpen={props.onOpen} showStatus={props.by !== "status"} showRepo={props.showRepo} proof={props.proof?.(m) ?? null} />
+                  <MrRow
+                    key={m.id}
+                    m={m}
+                    active={props.openId === m.id}
+                    cursor={props.cursor === m.id}
+                    onOpen={props.onOpen}
+                    showStatus={props.by !== "status"}
+                    showRepo={props.showRepo}
+                    proof={props.proof?.(m) ?? null}
+                  />
                 ))}
           </section>
         );
@@ -615,7 +949,12 @@ export const sourceText = (t: Translate, s: string) => {
   return k ? t(k) : s.replace(/_/g, " ");
 };
 
-export function PipelineList(props: { items: Pipeline[]; openId: string | null; cursor: string | null; onOpen: (id: string) => void }) {
+export function PipelineList(props: {
+  items: Pipeline[];
+  openId: string | null;
+  cursor: string | null;
+  onOpen: (id: string) => void;
+}) {
   const t = useT();
   return (
     <div className="sd-list" role="list" aria-label={t("view.kind.pipelines")}>
@@ -624,11 +963,21 @@ export function PipelineList(props: { items: Pipeline[]; openId: string | null; 
         const name = pipeTitle(p);
         const dur = p.raw?.duration as number | undefined;
         return (
-          <button key={p.id} type="button" data-row={p.id} data-cursor={props.cursor === p.id || undefined} className="sd-row" aria-current={props.openId === p.id || undefined} onClick={() => props.onOpen(p.id)}>
+          <button
+            key={p.id}
+            type="button"
+            data-row={p.id}
+            data-cursor={props.cursor === p.id || undefined}
+            className="sd-row"
+            aria-current={props.openId === p.id || undefined}
+            onClick={() => props.onOpen(p.id)}
+          >
             <PipeGlyph status={p.status} tone={p.tone} />
             <span className="sd-row-main">
               <span className="sd-row-title">
-                <span className="sd-ellipsis">{name || (isMr ? t("pipe.forMr", { key: p.ref }) : p.ref)}</span>
+                <span className="sd-ellipsis">
+                  {name || (isMr ? t("pipe.forMr", { key: p.ref }) : p.ref)}
+                </span>
                 <span className="sd-key">{p.key}</span>
               </span>
               <span className="sd-row-meta">
@@ -654,9 +1003,18 @@ export function PipelineList(props: { items: Pipeline[]; openId: string | null; 
               </span>
             </span>
             <span className="sd-row-side">
-              {dur != null ? <span className="sd-num sd-muted sd-hide-narrow">{fmtDuration(dur)}</span> : null}
-              <span className={`sd-pill sd-tone-${p.tone}`}>{statusText(t, "pipe.status", p.status)}</span>
-              <time className="sd-num sd-muted sd-hide-narrow" title={fullDate(p.updatedAt)}>
+              {dur != null ? (
+                <span className="sd-num sd-muted sd-hide-narrow">
+                  {fmtDuration(dur)}
+                </span>
+              ) : null}
+              <span className={`sd-pill sd-tone-${p.tone}`}>
+                {statusText(t, "pipe.status", p.status)}
+              </span>
+              <time
+                className="sd-num sd-muted sd-hide-narrow"
+                title={fullDate(p.updatedAt)}
+              >
                 {ago(p.updatedAt)}
               </time>
             </span>

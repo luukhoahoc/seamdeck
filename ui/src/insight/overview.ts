@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { HostPort } from "../host/port";
 import { type Counts, type ReadResult, type TopicFile, actorName, count, insightApi, live, shown, signature } from "./model";
 
@@ -42,7 +42,9 @@ const rank = (s: TopicSummary) => (s.fail ? 0 : s.recheck ? 1 : s.blockers ? 2 :
 const store = new Map<string, { sig: string; value: Overview }>();
 const pending = new Map<string, Promise<void>>();
 const subs = new Set<() => void>();
+let revision = 0;
 const emit = () => {
+  revision++;
   for (const f of subs) f();
 };
 
@@ -103,6 +105,55 @@ export function useOverview(host: HostPort, project: string | null): Overview | 
     return () => clearInterval(h);
   }, [host, project]);
   return value;
+}
+
+/** A sequential refresh queue for the combined list, not a timer per project. */
+export function useProjectQueue(host: HostPort, paths: string[]) {
+  const version = useSyncExternalStore((notify) => {
+    subs.add(notify);
+    return () => { subs.delete(notify); };
+  }, () => revision);
+  const [failed, setFailed] = useState<string[]>([]);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (paths.length < 2) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      const errors: string[] = [];
+      for (const path of paths) {
+        if (disposed) return;
+        try { await refreshOverview(host, path); }
+        catch { errors.push(path); }
+      }
+      if (disposed) return;
+      setFailed(errors);
+      timer = setTimeout(refresh, SIDEBAR_POLL);
+    }
+    void refresh();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [host, paths, retry]);
+  const result = useMemo(() => {
+    const topics = paths.flatMap((project) => {
+      const value = store.get(project)?.value;
+      return value?.topics.map((topic) => ({ ...topic, project, root: value.root })) ?? [];
+    });
+    const errors = paths.flatMap((project) => store.get(project)?.value.errors.map((error) => ({
+      ...error, file: `${project}/${error.file}`,
+    })) ?? []);
+    return { topics: topics.sort((a, b) => rank(a) - rank(b)), errors,
+      loading: paths.some((p) => !store.has(p) && !failed.includes(p)), failed };
+  }, [version, paths, failed]);
+  return { ...result, reload: () => setRetry((n) => n + 1) };
+}
+
+export function useQueueCounts(paths: string[]) {
+  useSyncExternalStore((notify) => {
+    subs.add(notify);
+    return () => { subs.delete(notify); };
+  }, () => revision);
+  if (paths.some((path) => !store.has(path))) return null;
+  return paths.flatMap((path) => store.get(path)?.value.topics ?? []);
 }
 
 /** Tests start from an empty store. */

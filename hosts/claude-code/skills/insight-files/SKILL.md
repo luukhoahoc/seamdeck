@@ -9,7 +9,7 @@ An insight file is the trust ledger of one unit of work: what the agent understo
 what is proven and by what (checks), what is still waiting on someone (open items), what was
 decided (decisions). It is committed to the repo and read by people, other agents and CI.
 
-Location: `docs/insights/<dir>/insight.json` (+ optional `diagrams/*.mmd`). One topic per issue/epic.
+Location: `docs/insights/<dir>/insight.json` (+ optional `diagrams/*.mmd` and `charts/`). One topic per issue/epic.
 The exact shape is the JSON Schema `schema/insight.schema.json` (generated, do not guess fields).
 
 ## With the seamdeck MCP server
@@ -52,6 +52,15 @@ preferences out of insight files; they belong to your own memory.
   ]
 }
 ```
+
+## Charts
+
+Numbers, trends and quick pictures live in `charts/`, not only in prose:
+
+- create `charts/<name>.mmd`: `xychart-beta` for a bar or line trend, `pie` for shares, `flowchart` for a flow or state. Keep it small; one chart per idea.
+- if a tool only exports an image, put that PNG/SVG in `charts/` as well; `.mmd` is preferred because it stays text and diffs cleanly.
+- do not duplicate `diagrams/` (flows and states), and do not put chart binaries or links into `insight.json`; the Charts tab reads `charts/` directly.
+- a chart is not check evidence: keep `checks[].evidence` pointing at the real run, log or upload.
 
 ## Rules that matter
 

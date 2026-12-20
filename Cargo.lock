@@ -1370,7 +1370,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "seamdeck"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "clap",
  "seamdeck-cdp",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "seamdeck-cdp"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "seamdeck-core",
  "serde_json",
@@ -1393,7 +1393,7 @@ dependencies = [
 
 [[package]]
 name = "seamdeck-core"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1417,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "seamdeck-mcp"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "seamdeck-core",
  "serde_json",

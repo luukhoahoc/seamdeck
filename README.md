@@ -59,6 +59,11 @@ seamdeck init
 | `seamdeck gate` | Does passing evidence cover the changed files too? |
 | `seamdeck export --format mr` | What checks can I paste into the review? |
 | `seamdeck export --format csv` | What can I hand to QA? |
+| `seamdeck ladder <rev>` | Which branches and release tags contain a commit. UAT stays unknown |
+| `seamdeck verify --topic T --check CHK-T-01 --source ci --run-id run-1 --covers 'src/**' --evidence URL "<cmd>"` | Run a guard, keep a receipt with check/source/run/evidence |
+| `seamdeck evidence --topic T --file receipts.jsonl` | Import offline receipts (JSONL) without running commands; duplicates are skipped |
+| `seamdeck guards --topic T` | Which guard receipts are stale |
+| `seamdeck accounts [--env uat]` | List the shared test-account pool (never prints secrets) |
 
 The gate reads recorded evidence. It does **not** run your test suite. Exit codes: `0` passed, `1` violations, `2` usage or Git error.
 

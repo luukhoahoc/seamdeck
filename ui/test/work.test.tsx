@@ -535,6 +535,19 @@ describe("Work view: plugin parity", () => {
     expect(log.textContent).toContain("$ pnpm test");
   });
 
+  it("keeps the scope across layouts and opens the only matching view with Enter", async () => {
+    const { host } = fakeCore({ write: false });
+    renderApp(host, "#/v/v1?state=closed");
+    fireEvent.click(await screen.findByRole("button", { name: "List" }));
+    await waitFor(() => expect(window.location.hash).toContain("layout=list"));
+    expect(window.location.hash).toContain("state=closed");
+    const finder = screen.getByRole("searchbox", { name: "Find a view" });
+    fireEvent.change(finder, { target: { value: "merge" } });
+    expect(screen.queryByRole("link", { name: /Board/ })).toBeNull();
+    fireEvent.keyDown(finder, { key: "Enter" });
+    await waitFor(() => expect(window.location.hash).toBe("#/v/v2"));
+  });
+
   it("the sidebar counts open items and shows who each connection signs in as", async () => {
     const { host } = fakeCore({ write: false });
     renderApp(host, "#/v/v1");
