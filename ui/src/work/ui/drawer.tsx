@@ -9,7 +9,7 @@ import { Markdown } from "../../kit/Markdown";
 import { useNotify } from "../../kit/overlay";
 import { Avatar } from "../../kit/visual";
 import { ago } from "../board";
-import { type Thread, chatDraft } from "../issues";
+import { type Note, type Thread, chatDraft } from "../issues";
 import { NAMED_REACTIONS } from "../reactions";
 import { NoteActions, NoteBody, ThreadFoot } from "./comments";
 import { EmojiPicker, ReactionBar } from "./reactions";
@@ -278,6 +278,35 @@ export function ActivitySort({ order, onChange }: { order: ActivityOrder; onChan
   );
 }
 
+/**
+ * A system event ("added 29 commits", "changed the description") as the trackers draw it: one quiet
+ * timeline line, author and first line together, the details under it. No card, no badge.
+ */
+function SystemEvent({ n, base }: { n: Note; base?: string }) {
+  const t = useT();
+  const host = useHost();
+  const cut = n.body.indexOf("\n");
+  const first = cut < 0 ? n.body : n.body.slice(0, cut);
+  const rest = cut < 0 ? "" : n.body.slice(cut).trim();
+  const open = (u: string) => host.openUrl(u, true);
+  return (
+    <div className="sd-event" id={`sd-note-${n.id}`}>
+      <span className="sd-event-dot" aria-hidden="true" />
+      <div className="sd-event-main">
+        <div className="sd-event-line">
+          <strong>{n.name || n.author}</strong>
+          <Markdown text={first} base={base} onLink={open} />
+          <span className="sd-event-meta" title={fullDate(n.createdAt)}>
+            · {ago(n.createdAt)}
+            {n.edited ? ` · ${t("drawer.edited")}` : ""}
+          </span>
+        </div>
+        {rest ? <Markdown text={rest} base={base} onLink={open} /> : null}
+      </div>
+    </div>
+  );
+}
+
 /** Comment threads, oldest first unless `order` says otherwise; a diff thread shows its file:line. */
 export function Threads({ threads: all, loading, base, order = "asc" }: { threads: Thread[]; loading: boolean; base?: string; order?: ActivityOrder }) {
   const t = useT();
@@ -288,14 +317,17 @@ export function Threads({ threads: all, loading, base, order = "asc" }: { thread
   return (
     <>
       {threads.map((th) => (
-        <div key={th.id} className="sd-thread">
+        <div key={th.id} className={th.notes.every((n) => n.kind === "system") ? "sd-thread sd-thread-event" : "sd-thread"}>
           {th.file ? (
             <div className="sd-thread-file">
               <span>{th.file}</span>
               {th.resolvable && th.resolved ? <span className="sd-tone-ok">{t("drawer.resolved")}</span> : null}
             </div>
           ) : null}
-          {th.notes.map((n) => (
+          {th.notes.map((n) =>
+            n.kind === "system" ? (
+              <SystemEvent key={n.id} n={n} base={base} />
+            ) : (
             <div key={n.id} className="sd-note" id={`sd-note-${n.id}`}>
               <Avatar name={n.author || n.name} />
               <div>
@@ -310,8 +342,9 @@ export function Threads({ threads: all, loading, base, order = "asc" }: { thread
                 <ReactionBar subject={n.subject} />
               </div>
             </div>
-          ))}
-          <ThreadFoot th={th} />
+            ),
+          )}
+          {th.notes.every((n) => n.kind === "system") ? null : <ThreadFoot th={th} />}
         </div>
       ))}
     </>

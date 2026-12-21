@@ -1372,26 +1372,54 @@ input[type="checkbox"] {
   font-weight: 600;
   color: var(--sd-fg);
 }
-/* System event body: a quiet pill and the event text on one wrapping line. */
-.sd-sysnote {
+/* System event: a timeline line, not a card (GitLab, GitHub). */
+.sd-thread-event {
+  border: 0;
+  background: none;
+  border-radius: 0;
+  margin-bottom: 0;
+  overflow: visible;
+}
+.sd-event {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 2px;
+  font-size: 12.5px;
+  color: var(--sd-muted);
+}
+.sd-event-dot {
+  justify-self: center;
+  align-self: start;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--sd-border);
+  box-shadow: 0 0 0 4px var(--sd-bg);
+}
+.sd-event-line {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-  color: var(--sd-fg-2);
+  align-items: baseline;
+  gap: 0 5px;
 }
-.sd-sysnote .sd-pill {
-  flex: none;
-  height: 20px;
-  font-size: 11px;
+.sd-event-line strong {
+  font-weight: 600;
+  color: var(--sd-fg);
 }
-.sd-sysnote .sd-md {
-  flex: 1 1 0;
-  min-width: 0;
-}
-.sd-sysnote .sd-md p {
+.sd-event-line .sd-md,
+.sd-event-line .sd-md p {
+  display: inline;
   margin: 0;
+}
+.sd-event-meta {
+  white-space: nowrap;
+}
+.sd-event-main > .sd-md {
+  margin-top: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .sd-stage {
   margin-bottom: 14px;

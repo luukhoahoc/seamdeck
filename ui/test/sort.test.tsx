@@ -65,6 +65,25 @@ describe("sorting lists (issues, merge requests, pipelines)", () => {
 const note = (id: string, at: string) => ({ id, author: "a", name: "", body: `body ${id}`, createdAt: at, edited: false });
 const thread = (id: string, ...ats: string[]): Thread => ({ id, resolvable: false, resolved: false, file: null, notes: ats.map((at, i) => note(`${id}.${i}`, at)) });
 
+describe("system events", () => {
+  it("draw as one timeline line with the author, no badge, no card and no reply", () => {
+    const host = { id: "web", capabilities: { surfaces: ["page"], composer: "none" }, invoke: async () => ({}), openUrl() {}, locale: () => "en" } as unknown as HostPort;
+    const ev: Thread = { id: "e", replyTo: "e", resolvable: false, resolved: false, file: null, notes: [{ ...note("e.0", "2026-12-01"), name: "Ann Lee", kind: "system", body: "added 2 commits\n\n* abc - first" }] };
+    const { container, queryByText } = render(
+      <HostProvider host={host}>
+        <I18nProvider locale="en">
+          <Threads threads={[ev]} loading={false} />
+        </I18nProvider>
+      </HostProvider>,
+    );
+    expect(container.querySelector(".sd-thread-event .sd-event-line strong")?.textContent).toBe("Ann Lee");
+    expect(container.querySelector(".sd-event-line")?.textContent).toContain("added 2 commits");
+    expect(container.querySelector(".sd-event-main > .sd-md")?.textContent).toContain("abc - first");
+    expect(container.querySelector(".sd-note, .sd-pill, .sd-thread-foot")).toBeNull();
+    expect(queryByText("System event")).toBeNull();
+  });
+});
+
 describe("Activity order", () => {
   const threads = [thread("t1", "2026-12-01", "2026-12-09"), thread("t2", "2026-12-05"), thread("t3", "2026-12-03", "2026-12-04")];
 

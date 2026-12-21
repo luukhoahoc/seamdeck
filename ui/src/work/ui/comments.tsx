@@ -169,13 +169,6 @@ export function NoteBody({ th, n, base, fallback }: { th: Thread; n: Note; base?
         }}
       />
     );
-  if (n.kind === "system")
-    return (
-      <div className="sd-sysnote">
-        <span className="sd-pill sd-tone-idle">{t("note.system")}</span>
-        <Markdown text={n.body} base={base} onLink={(u) => host.openUrl(u, true)} />
-      </div>
-    );
   const canTick = ctx.write && ctx.ops.mine(n, ctx.me) && ctx.ops.canEdit(n);
   const items = canTick ? taskItems(n.body) : [];
   return (
