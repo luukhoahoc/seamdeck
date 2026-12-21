@@ -37,7 +37,7 @@ async function start(): Promise<void> {
   say("Connecting to Seamdeck…");
   // The view fills the host's frame, so the page does not measure its own height; it only asks an
   // inline host for a working one (`inlineHeight`).
-  const app = new McpApp({ name: "Seamdeck", version: "0.5.5" }, {}, { strict: true, autoResize: false });
+  const app = new McpApp({ name: "Seamdeck", version: "0.5.6" }, {}, { strict: true, autoResize: false });
   await app.connect();
   const call: McpAppBridge["callTool"] = (name, args) => app.callServerTool({ name, arguments: args });
   const info = await call("seamdeck_rpc", { method: "app.info", params: {} });
