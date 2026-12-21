@@ -228,6 +228,47 @@ fn write_capability_comes_from_work_json_not_from_the_connection() {
 }
 
 #[test]
+fn list_cache_survives_reconnect_but_not_a_write() {
+    let s = start();
+    let bin = s.dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let stub = bin.join("glab");
+    fs::write(
+        &stub,
+        "#!/bin/sh\nread reply < \"$HOME/reply\"\necho \"$reply\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    let reply = s.dir.path().join("reply");
+    let list = json!({"tool":"glab", "args":["api","projects/1/issues"], "listCache":"prefer"});
+    let mut panel = s.connect();
+    panel.req("hello", json!({"host":"openchamber"}));
+    fs::write(&reply, "[1]\n").unwrap();
+    assert_eq!(
+        panel.req("work.cli", list.clone())["result"]["output"],
+        "[1]\n"
+    );
+    drop(panel);
+
+    let mut next = s.connect();
+    next.req("hello", json!({"host":"hermes"}));
+    fs::write(&reply, "[2]\n").unwrap();
+    let read = |c: &mut Conn| c.req("work.cli", list.clone())["result"]["output"].clone();
+    assert_eq!(read(&mut next), "[1]\n");
+    let mut refresh = list.clone();
+    refresh["listCache"] = json!("refresh");
+    assert_eq!(next.req("work.cli", refresh)["result"]["output"], "[2]\n");
+    fs::write(&reply, "[3]\n").unwrap();
+    assert_eq!(read(&mut next), "[2]\n");
+    let write = json!({"tool":"glab", "args":["api","-X","POST","projects/1/issues"], "listCache":"prefer"});
+    let denied = next.req("work.cli", write.clone());
+    assert_eq!(denied["error"]["data"]["kind"], "PermissionError");
+    next.req("work.host.set", json!({"host":"hermes", "write":true}));
+    assert!(next.req("work.cli", write).get("result").is_some());
+    assert_eq!(read(&mut next), "[3]\n");
+}
+
+#[test]
 fn many_hosts_at_once() {
     let s = start();
     let handles: Vec<_> = ["omp", "codex", "hermes", "web", "mcp", "cli"]

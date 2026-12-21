@@ -1,7 +1,7 @@
 import type { Connection } from "@schema/Connection";
 import type { View } from "@schema/View";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App";
 import { HostProvider } from "../src/host/context";
 import { CoreError, type HostPort, type LegacyWork } from "../src/host/port";
@@ -24,7 +24,15 @@ const groupView: View = { ...baseView, id: "v3", name: "Group board", kind: "iss
 type Raw = Record<string, unknown>;
 
 /** A fake core in front of a fake GitLab reached through `glab api` (work.cli). */
-function fakeCore(opts: { write: boolean; views?: View[]; legacy?: LegacyWork; insight?: boolean; noTopic?: boolean }) {
+function fakeCore(opts: {
+  write: boolean;
+  views?: View[];
+  connections?: Connection[];
+  legacy?: LegacyWork;
+  insight?: boolean;
+  noTopic?: boolean;
+  onList?: (path: string, mode: unknown, output: string) => unknown;
+}) {
   const issue = {
     iid: 1,
     project_id: 7,
@@ -132,13 +140,17 @@ function fakeCore(opts: { write: boolean; views?: View[]; legacy?: LegacyWork; i
           case "ping":
             return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work"], capabilities: { write: opts.write, insightDelete: false } };
           case "work.config.get":
-            return { connections: [conn], views: opts.views ?? [issuesView, mrsView], active: null, hosts: {} };
+            return { connections: opts.connections ?? [conn], views: opts.views ?? [issuesView, mrsView], active: null, hosts: {} };
           case "work.config.import":
             return { imported: true, connections: 1, views: 1, notes: [] };
           case "work.cli": {
             if (params.tool !== "glab") throw new CoreError(-32602, "InvalidParams", "tool");
             const out = gitlab(params.args as string[]);
-            return { output: typeof out === "string" ? out : JSON.stringify(out) };
+            const output = typeof out === "string" ? out : JSON.stringify(out);
+            const path = paths.at(-1) ?? "";
+            if (opts.onList && /\/(issues|merge_requests|pipelines)\?/.test(path))
+              return opts.onList(path, params.listCache, output);
+            return { output };
           }
           case "insight.forRef": {
             const check = { id: "CHK-CA-01", text: "TTL is 60 s", layer: "be", how: "unit test", status: "not_verified", evidence: [], covers: ["src/auth/**"] };
@@ -303,6 +315,162 @@ describe("tracker markdown", () => {
   it("names a downloaded image after the upload, marking an annotated one", () => {
     expect(fileName("https://g.example.com/a/uploads/0123/Screenshot%202026.png", "x", false)).toBe("Screenshot-2026.png");
     expect(fileName(null, "lỗi đăng nhập", true)).toBe("lỗi-đăng-nhập-annotated.png");
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe("Work list cache", () => {
+  it("shows a list when any team reply is stale, refreshes once, and forces manual refresh", async () => {
+    const view = { ...issuesView, who: "team", members: "an,binh" };
+    const modes: unknown[] = [];
+    const refresh = deferred<void>();
+    const { host } = fakeCore({ write: false, views: [view], onList: async (path, mode, output) => {
+      modes.push(mode);
+      if (mode === "prefer") return { output, stale: path.endsWith("=an") || undefined };
+      await refresh.promise;
+      return { output: output.replace("Fix login", "Fix login (fresh)") };
+    } });
+    renderApp(host, "#/v/v1");
+    expect(await screen.findByRole("button", { name: /Fix login/ })).toBeTruthy();
+    expect(modes).toEqual(["prefer", "prefer", "refresh", "refresh"]);
+    await act(async () => refresh.resolve());
+    await screen.findByRole("button", { name: /Fix login \(fresh\)/ });
+    expect(modes).toEqual(["prefer", "prefer", "refresh", "refresh"]);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(modes).toEqual(["prefer", "prefer", "refresh", "refresh", "refresh", "refresh"]));
+  });
+
+  it("replaces stale MR and pipeline badges after showing them first", async () => {
+    const modes: unknown[] = [];
+    const mrRefresh = deferred<void>();
+    const pipeRefresh = deferred<void>();
+    const pipes: View = { ...baseView, id: "v4", name: "Pipes", kind: "pipelines" };
+    const { host } = fakeCore({ write: false, views: [issuesView, mrsView, pipes], onList: async (path, mode, output) => {
+      modes.push(mode);
+      if (path.includes("/issues?")) return { output };
+      if (mode === "prefer") return { output, stale: true };
+      if (path.includes("/merge_requests?")) {
+        await mrRefresh.promise;
+        return { output: "[]" };
+      }
+      await pipeRefresh.promise;
+      return { output: output.replace('"failed"', '"success"') };
+    } });
+    renderApp(host, "#/v/v1");
+    const mrs = within(await screen.findByRole("link", { name: /Merge requests/ }));
+    expect(await mrs.findByText("1")).toBeTruthy();
+    await act(async () => mrRefresh.resolve());
+    expect(mrs.getByText("0")).toBeTruthy();
+    const pipelines = within(screen.getByRole("link", { name: /Pipes/ }));
+    expect(await pipelines.findByLabelText("failed")).toBeTruthy();
+    await act(async () => pipeRefresh.resolve());
+    expect(pipelines.getByLabelText("success")).toBeTruthy();
+    expect(modes).toEqual(["prefer", "prefer", "refresh", "prefer", "refresh"]);
+  });
+
+  it("force-refreshes stale memory on navigation and ignores the old sidebar refresh", async () => {
+    const mrModes: unknown[] = [];
+    const older = deferred<void>();
+    const { host } = fakeCore({ write: false, onList: async (path, mode, output) => {
+      if (!path.includes("/merge_requests?")) return { output };
+      mrModes.push(mode);
+      if (mode === "prefer") return { output, stale: true };
+      if (mrModes.length === 2) {
+        await older.promise;
+        return { output: "[]" };
+      }
+      return { output: output.replace("Add cache", "Updated MR") };
+    } });
+    renderApp(host, "#/v/v1");
+    const mrs = await screen.findByRole("link", { name: /Merge requests/ });
+    await within(mrs).findByText("1");
+    await act(async () => { window.location.hash = "#/v/v2"; });
+    await screen.findByRole("button", { name: /Updated MR/ });
+    await act(async () => older.resolve());
+    expect(within(mrs).getByText("1")).toBeTruthy();
+    expect(mrModes).toEqual(["prefer", "refresh", "refresh"]);
+  });
+
+  it("keeps a moved row through a pending refresh and revalidates it on revisit", async () => {
+    const modes: unknown[] = [];
+    const older = deferred<void>();
+    const revisit = deferred<void>();
+    const { host } = fakeCore({ write: true, views: [issuesView], onList: async (_path, mode, output) => {
+      modes.push(mode);
+      if (modes.length === 2) await older.promise;
+      if (modes.length === 3) await revisit.promise;
+      return { output };
+    } });
+    renderApp(host, "#/v/v1");
+    const card = await screen.findByRole("button", { name: /Fix login/ });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(modes).toEqual(["prefer", "refresh"]);
+    fireEvent.keyDown(card, { key: "ArrowRight", altKey: true });
+    const reviewCard = () => within(screen.getByRole("region", { name: "Review" })).getByRole("button", { name: /Fix login/ });
+    await screen.findByText("#1 moved to Review");
+    expect(reviewCard()).toBeTruthy();
+    await act(async () => older.resolve());
+    expect(reviewCard()).toBeTruthy();
+    await act(async () => { window.location.hash = "#/settings"; });
+    await screen.findByRole("heading", { name: "Settings" });
+    await act(async () => { window.location.hash = "#/v/v1"; });
+    expect(reviewCard()).toBeTruthy();
+    expect(modes).toEqual(["prefer", "refresh", "refresh"]);
+    await act(async () => revisit.resolve());
+  });
+
+  it("uses refresh for retry and poll instead of returning to prefer", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const modes: unknown[] = [];
+      const { host } = fakeCore({ write: false, views: [issuesView], onList: (_path, mode, output) => {
+        modes.push(mode);
+        if (mode === "prefer") throw new Error("Tracker unavailable");
+        return { output };
+      } });
+      renderApp(host, "#/v/v1");
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      await screen.findByRole("button", { name: /Fix login/ });
+      await act(async () => vi.advanceTimersByTimeAsync(120_000));
+      expect(modes).toEqual(["prefer", "refresh", "refresh"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends list hints over HTTP but keeps Linear moves on uncached workflow state IDs", async () => {
+    const linear: Connection = { ...conn, platform: "linear", via: "token", tokenEnv: "LINEAR_TOKEN" };
+    const view = { ...issuesView, team: "ENG" };
+    const { host } = fakeCore({ write: true, connections: [linear], views: [view] });
+    const invoke = host.invoke.bind(host);
+    const issue = { id: "i1", identifier: "ENG-1", title: "Linear title", state: { id: "s1", name: "Doing", type: "started" } };
+    const modes: unknown[] = [];
+    const writes: Array<{ stateId: string }> = [];
+    host.invoke = async <T,>(method: string, params: Raw = {}): Promise<T> => {
+      if (method !== "work.http") return invoke<T>(method, params);
+      const { query, variables } = JSON.parse(String(params.body));
+      if (query.includes("workflowStates")) {
+        modes.push(params.listCache);
+        const nodes = [{ ...issue.state, position: 1 }, { id: "s2", name: "Review", type: "started", position: 2 }];
+        return { output: JSON.stringify({ data: { issues: { nodes: [issue] }, workflowStates: { nodes } } }), stale: params.listCache === "prefer" || undefined } as T;
+      }
+      expect(params).not.toHaveProperty("listCache");
+      if (query.includes("issueUpdate")) {
+        writes.push(variables.input);
+        return { output: JSON.stringify({ data: { issueUpdate: { issue: { ...issue, state: { id: "s2", name: "Review", type: "started" } } } } }) } as T;
+      }
+      return { output: JSON.stringify({ data: { issue, viewer: { name: "An" } } }) } as T;
+    };
+    renderApp(host, "#/v/v1");
+    const card = await screen.findByRole("button", { name: /Linear title/ });
+    expect(modes).toEqual(["prefer", "refresh"]);
+    fireEvent.keyDown(card, { key: "ArrowRight", altKey: true });
+    await waitFor(() => expect(writes).toEqual([{ stateId: "s2" }]));
   });
 });
 

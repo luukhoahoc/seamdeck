@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::context::Selector;
 use crate::work::config::{self, WorkConfig};
 use crate::work::guard::{Auth, HttpRequest};
-use crate::work::{WorkError, transport};
+use crate::work::{WorkError, list_cache, transport};
 use crate::{export, files, gate, insight, prompt};
 
 /// Version of this contract (BR-X02). Adapters declare the range they speak, e.g. `>=1.0 <2`.
@@ -260,8 +260,10 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 let bytes = transport::run_cli_bytes(tool, &args, access)?;
                 return Ok(json!({"output": B64.encode(bytes)}));
             }
-            let out = transport::run_cli(tool, &args, stdin, access)?;
-            Ok(json!({"output": out}))
+            let mode = opt_str(params, "listCache")?;
+            Ok(tracker_reply(transport::cli_list(
+                tool, &args, stdin, access, mode,
+            )?))
         }
         "work.http" => {
             let req = HttpRequest {
@@ -276,8 +278,13 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 let bytes = transport::run_http_bytes(&req, cfg.access(&ctx.host), &cfg)?;
                 return Ok(json!({"output": B64.encode(bytes)}));
             }
-            let out = transport::run_http(&req, cfg.access(&ctx.host), &cfg)?;
-            Ok(json!({"output": out}))
+            let mode = opt_str(params, "listCache")?;
+            Ok(tracker_reply(transport::http_list(
+                &req,
+                cfg.access(&ctx.host),
+                &cfg,
+                mode,
+            )?))
         }
         "work.upload" => {
             // An image for a comment (BR-W10): bytes in, Markdown out; core builds the request.
@@ -302,6 +309,7 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 opt_str(params, "name")?.unwrap_or("image"),
                 &bytes,
             )?;
+            list_cache::invalidate();
             Ok(json!({"markdown": up.markdown, "url": up.url}))
         }
         "work.config.get" => {
@@ -495,6 +503,7 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 return Err(RpcError::params(problems.join("; ")));
             }
             config::save(&ctx.config_path, &cfg).map_err(RpcError::config)?;
+            list_cache::invalidate();
             Ok(json!({"saved": true}))
         }
         "work.config.import" => {
@@ -594,6 +603,14 @@ fn str_param<'a>(p: &'a Value, k: &str) -> Result<&'a str, RpcError> {
     p.get(k)
         .and_then(Value::as_str)
         .ok_or_else(|| RpcError::params(format!("{k} must be a string")))
+}
+
+fn tracker_reply((output, stale): (String, bool)) -> Value {
+    if stale {
+        json!({"output": output, "stale": true})
+    } else {
+        json!({"output": output})
+    }
 }
 
 /// `encoding: "base64"`: a read returns its raw bytes, base64-encoded (an image upload).

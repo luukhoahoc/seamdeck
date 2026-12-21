@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use super::WorkError;
 use super::config::WorkConfig;
 use super::guard::{self, Access, Auth, HttpRequest};
+use super::list_cache::{self, Key};
 
 /// A tracker reply larger than this is refused rather than half-parsed.
 pub const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
@@ -24,8 +25,23 @@ pub fn run_cli(
     stdin: Option<&str>,
     access: Access,
 ) -> Result<String, WorkError> {
+    cli_list(tool, args, stdin, access, None).map(|r| r.0)
+}
+
+pub(crate) fn cli_list(
+    tool: &str,
+    args: &[String],
+    stdin: Option<&str>,
+    access: Access,
+    mode: Option<&str>,
+) -> Result<(String, bool), WorkError> {
     let call = guard::check_cli(tool, args, access)?;
-    run_checked(tool, args, stdin, &call).map(|b| String::from_utf8_lossy(&b).into_owned())
+    list_cache::request(
+        mode.filter(|_| stdin.is_none()),
+        call.writes,
+        || Key::Cli(tool.into(), args.to_vec()),
+        || run_checked(tool, args, stdin, &call).map(|b| String::from_utf8_lossy(&b).into_owned()),
+    )
 }
 
 /// The raw bytes of a read (an upload behind the tracker's sign-in, shown as an image).
@@ -157,9 +173,23 @@ pub fn run_http(
     access: Access,
     config: &WorkConfig,
 ) -> Result<String, WorkError> {
-    guard::check_http(req, access, config)?;
+    http_list(req, access, config, None).map(|r| r.0)
+}
+
+pub(crate) fn http_list(
+    req: &HttpRequest,
+    access: Access,
+    config: &WorkConfig,
+    mode: Option<&str>,
+) -> Result<(String, bool), WorkError> {
+    let writes = guard::check_http(req, access, config)?;
     let token = read_token(&req.token_env)?;
-    send(req, &token).map(|b| String::from_utf8_lossy(&b).into_owned())
+    list_cache::request(
+        mode,
+        writes,
+        || Key::Http(req.clone()),
+        || send(req, &token).map(|b| String::from_utf8_lossy(&b).into_owned()),
+    )
 }
 
 /// The token in `env`, read at request time; never returned to a caller (BR-X03).

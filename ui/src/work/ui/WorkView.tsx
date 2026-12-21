@@ -35,17 +35,16 @@ import {
   FRESH_MS,
   type Loaded,
   cachedList,
-  hasBadge,
-  loadItems,
+  loadList,
   needsOneProject,
-  rememberList,
+  replaceListItem,
 } from "../load";
 import { type Issue, readIssue, readMr, trackerUrl } from "../model";
 import { bodySubject, reactionClient } from "../reactions";
 import { commentOps } from "../comments";
 import { type Mr, type Pipeline, reviewClient } from "../review";
 import { uploaderFor } from "../upload";
-import { type Target, resolve, runner } from "../transport";
+import { type ListCacheMode, type Target, resolve, runner } from "../transport";
 import { InsightForRef } from "../../insight/InsightForRef";
 import { useProject } from "../../insight/InsightPage";
 import { proofIndex } from "../../insight/ProofChip";
@@ -124,9 +123,9 @@ export function WorkView(props: {
   const noUpload =
     target.platform === "github" ? t("composer.noUpload.github") : undefined;
   const [data, setData] = useState<Loaded | null>(
-    () => cachedList(view.id, target)?.data ?? null,
+    () => cachedList(target)?.data ?? null,
   );
-  const [at, setAt] = useState(() => cachedList(view.id, target)?.at ?? 0);
+  const [at, setAt] = useState(() => cachedList(target)?.at ?? 0);
   const [error, setError] = useState<{
     text: string;
     unauthorized: boolean;
@@ -138,48 +137,49 @@ export function WorkView(props: {
   const oneProject = needsOneProject(target);
 
   const seq = useRef(0);
-  const load = useCallback(async () => {
+  const activeTarget = useRef<Target | null>(null);
+  const load = useCallback(async (mode: ListCacheMode = "refresh") => {
     if (oneProject) return;
     const my = ++seq.current;
+    const isCurrent = () => my === seq.current;
     setLoading(true);
     try {
-      const d =
-        view.kind === "issues"
-          ? await (async () => ({
-              kind: "issues" as const,
-              items: await issues.list(),
-              columns: issues.columns(),
-            }))()
-          : await loadItems(target, run);
-      if (my !== seq.current) return;
-      const c = rememberList(view.id, target, d);
-      setData(c.data);
-      setAt(c.at);
-      setError(null);
+      await loadList(target, host, mode, isCurrent, (c) => {
+        setData(c.data);
+        setAt(c.at ?? 0);
+        setError(null);
+      });
     } catch (e) {
-      if (my === seq.current)
+      if (isCurrent())
         setError({
           text: errText(e),
           unauthorized: e instanceof CoreError && e.kind === "Unauthorized",
         });
     } finally {
-      if (my === seq.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [view.kind, view.id, issues, target, run, oneProject]);
+  }, [target, host, oneProject]);
 
   // Back to a view: its last list shows at once; refetch behind it only if it is not fresh.
   useEffect(() => {
-    const c = cachedList(view.id, target);
+    activeTarget.current = target;
+    const c = cachedList(target);
     setData(c?.data ?? null);
     setAt(c?.at ?? 0);
     setError(null);
-    if (!c || Date.now() - c.at > FRESH_MS) void load();
+    setLoading(false);
+    if (!c) void load("prefer");
+    else if (c.at == null || Date.now() - c.at > FRESH_MS) void load();
     const h = setInterval(
       () => document.visibilityState === "visible" && void load(),
       EVERY,
     );
-    return () => clearInterval(h);
-  }, [load]);
+    return () => {
+      activeTarget.current = null;
+      ++seq.current;
+      clearInterval(h);
+    };
+  }, [load, target]);
 
   // Label colours, as the tracker defines them; none on failure.
   useEffect(() => {
@@ -202,11 +202,13 @@ export function WorkView(props: {
     void (async () => {
       for (const v of props.views) {
         if (stop) return;
-        if (v.id === view.id || hasBadge(v.id)) continue;
+        if (v.id === view.id) continue;
         const r = resolve(v, props.connections);
         if (!r || needsOneProject(r)) continue;
+        const c = cachedList(r);
+        if (c?.at != null) continue;
         try {
-          rememberList(v.id, r, await loadItems(r, run));
+          await loadList(r, host, c ? "refresh" : "prefer", () => !stop);
         } catch {
           // shown when that view is opened
         }
@@ -215,7 +217,7 @@ export function WorkView(props: {
     return () => {
       stop = true;
     };
-  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, host, view.id, props.views, props.connections]);
 
   // ── search (URL, debounced) ──
   const [q, setQ] = useState(params.get("q") ?? "");
@@ -246,20 +248,20 @@ export function WorkView(props: {
     target.scope === "group" || new Set(issueItems.map((i) => i.repo)).size > 1;
 
   type Item = Ticket | Mr | Pipeline;
-  const replace = (x: Item) =>
-    setData((d) =>
-      d
-        ? ({
-            ...d,
-            items: (d.items as Item[]).map((y) => (y.id === x.id ? x : y)),
-          } as Loaded)
-        : d,
-    );
+  const replace = (x: Item) => {
+    const c = replaceListItem(target, x);
+    if (!c || activeTarget.current !== target) return;
+    ++seq.current;
+    setData(c.data);
+    setAt(c.at ?? 0);
+    setLoading(false);
+  };
 
   const move = async (x: Ticket, column: string) => {
+    if (data?.kind !== "issues") return;
     setBusy((b) => new Set(b).add(x.id));
     try {
-      const moved = await issues.move(x, column);
+      const moved = await data.move(x, column);
       replace(moved);
       notify(
         t("board.moved", { key: x.key, column: columnMeta(column).label }),

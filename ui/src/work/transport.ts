@@ -19,20 +19,25 @@ export type Req =
   | { kind: "http"; url: string; method: string; auth: "bearer" | "private-token" | "plain"; tokenEnv: string; body: string | null };
 
 export type Run = (req: Req) => Promise<string>;
+export type ListCacheMode = "prefer" | "refresh";
+type WorkOutput = { output: string; stale?: true };
 
 /** The transport over HostPort: `work.cli` / `work.http` (spec 4.4). The token never passes here. */
-export function runner(host: HostPort): Run {
+export function runner(host: HostPort, listCache?: ListCacheMode, onStale?: () => void): Run {
+  const cache = listCache ? { listCache } : {};
   return async (req) => {
     const r =
       req.kind === "cli"
-        ? await host.invoke<{ output: string }>("work.cli", { tool: req.tool, args: req.args, ...(req.stdin == null ? {} : { stdin: req.stdin }) })
-        : await host.invoke<{ output: string }>("work.http", {
+        ? await host.invoke<WorkOutput>("work.cli", { tool: req.tool, args: req.args, ...(req.stdin == null ? {} : { stdin: req.stdin }), ...cache })
+        : await host.invoke<WorkOutput>("work.http", {
             url: req.url,
             method: req.method,
             auth: req.auth,
             tokenEnv: req.tokenEnv,
             ...(req.body == null ? {} : { body: req.body }),
+            ...cache,
           });
+    if (r.stale === true) onStale?.();
     return r.output;
   };
 }
