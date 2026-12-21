@@ -9,7 +9,7 @@ import { columnMeta } from "../board";
 import { ConflictError, type Edit, type IssueClient, type Thread, type Ticket } from "../issues";
 import type { ReactionClient } from "../reactions";
 import type { Upload } from "../upload";
-import { Composer, DrawerShell, Prop, Threads, errText, fullDate, shortDate } from "./drawer";
+import { ActivitySort, Composer, DrawerShell, Prop, Threads, errText, fullDate, shortDate, useActivityOrder } from "./drawer";
 import { ReactCtx, ReactionBar, useReactions } from "./reactions";
 import { type Load, PeopleField } from "../../kit/Combobox";
 import type { CommentOps } from "../comments";
@@ -69,6 +69,7 @@ export function IssueDrawer(props: {
   const [conflict, setConflict] = useState<Ticket | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loadingNotes, setLoadingNotes] = useState(client.hasNotes);
+  const [order, setOrder] = useActivityOrder();
 
   // Another ticket opened in the same drawer: start over from it.
   useEffect(() => {
@@ -344,8 +345,9 @@ export function IssueDrawer(props: {
         <section className="sd-section">
           <div className="sd-section-head">
             <span>{t("drawer.activity")}</span>
+            {threads.length > 1 ? <ActivitySort order={order} onChange={setOrder} /> : null}
           </div>
-          {client.hasNotes ? <Threads threads={threads} loading={loadingNotes} base={base.url} /> : null}
+          {client.hasNotes ? <Threads threads={threads} loading={loadingNotes} base={base.url} order={order} /> : null}
           {write ? (
             <Composer
               upload={props.upload}

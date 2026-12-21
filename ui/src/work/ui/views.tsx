@@ -1,25 +1,36 @@
 import type { View } from "@schema/View";
 import { Flag, Folder, GitBranch, SlidersHorizontal, Tag, Eye, User, Zap, Columns3, List, GanttChart, Lock } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useT } from "../../i18n";
-import { FilterMenu, MenuItem, MenuTitle, Popover, Tabs } from "../../kit/overlay";
+import { type MessageKey, useT } from "../../i18n";
+import { FilterMenu, MenuItem, MenuTitle, Popover, SortMenu, Tabs } from "../../kit/overlay";
 import { Avatar, PriorityIcon } from "../../kit/visual";
 import type { Zoom } from "../gantt";
 import type { Ticket } from "../issues";
 import {
   ISSUE_GROUPS,
-  ISSUE_SORTS,
+  ISSUE_SORT,
   type Issue,
   type IssueGroupBy,
   type IssueSort,
   MR_GROUPS,
+  MR_SORT,
   type MrGroupBy,
+  type MrSort,
   type MrView,
   PIPE_BUCKETS,
+  PIPE_SORT,
   PRIORITY_KEYS,
   type PipeBucket,
-  cmp,
+  type PipeSort,
+  type SortDef,
+  type SortDir,
   groupIssues,
+  issueTie,
+  mrTie,
+  pipeTie,
+  readSort,
+  sortBy,
+  sortPatch,
   labelScopes,
   labelText,
   matchQuery,
@@ -152,6 +163,26 @@ function Empty(props: { title: string; text: string; onClear?: () => void }) {
   );
 }
 
+/** The Sort chip of a view: the field and direction live in the URL (`sort`, `dir`), defaults left out. */
+function SortChip<K extends string, T>(props: { defs: Record<K, SortDef<T>>; fallback: K; sort: K; dir: SortDir; setParams: SetParams }) {
+  const t = useT();
+  const { defs, fallback, sort, dir } = props;
+  const kind = defs[sort].kind;
+  const dirs: SortDir[] = defs[sort].dir === "asc" ? ["asc", "desc"] : ["desc", "asc"];
+  return (
+    <SortMenu
+      title={t("sort.by")}
+      dirTitle={t("sort.direction")}
+      options={(Object.keys(defs) as K[]).map((k) => ({ value: k, label: t(`display.sort.${k}` as MessageKey) }))}
+      value={sort}
+      dir={dir}
+      dirOptions={dirs.map((d) => ({ value: d, label: t(`sort.dir.${kind}.${d}` as MessageKey) }))}
+      active={sort !== fallback || dir !== defs[sort].dir}
+      onChange={(k, d) => props.setParams(sortPatch(defs, fallback, k, d ?? defs[k].dir), true)}
+    />
+  );
+}
+
 // ── Issues ────────────────────────────────────────────────────────────────
 
 type Layout = "board" | "list" | "timeline";
@@ -180,7 +211,7 @@ export function IssuesView(
   const { params, setParams } = props;
   const layout: Layout = (["board", "list", "timeline"] as const).find((l) => l === params.get("layout")) ?? "board";
   const state: State = (["open", "closed", "all"] as const).find((s) => s === params.get("state")) ?? (layout === "list" ? "open" : "all");
-  const sort: IssueSort = ISSUE_SORTS.find((s) => s === params.get("sort")) ?? "updated";
+  const { sort, dir } = readSort<IssueSort, Issue>(ISSUE_SORT, "updated", params.get("sort"), params.get("dir"));
   const rawGroup = params.get("group") ?? "status";
   const zoom: Zoom = ZOOMS.find((z) => z === params.get("zoom")) ?? "month";
   const f = {
@@ -215,8 +246,8 @@ export function IssuesView(
 
   const shown = useMemo(
     () =>
-      scoped
-        .filter(
+      sortBy(
+        scoped.filter(
           (it) =>
             (!f.assignees.length || (it.people.length ? it.people.some((p) => f.assignees.includes(p.username)) : f.assignees.includes(NONE))) &&
             (!f.labels.length || f.labels.every((l) => it.labels.includes(l))) &&
@@ -224,9 +255,12 @@ export function IssuesView(
             (!f.milestones.length || f.milestones.includes(it.milestone?.title ?? NONE)) &&
             (!f.projects.length || f.projects.includes(it.repo)) &&
             matchQuery(props.query, it.title, it.key, it.repo, it.status.name, it.labels.join(" "), it.people.map((p) => `${p.username} ${p.name}`).join(" ")),
-        )
-        .sort(cmp[sort]),
-    [scoped, f.assignees.join(), f.labels.join(), f.priorities.join(), f.milestones.join(), f.projects.join(), props.query, sort], // eslint-disable-line react-hooks/exhaustive-deps
+        ),
+        ISSUE_SORT[sort],
+        dir,
+        issueTie,
+      ),
+    [scoped, f.assignees.join(), f.labels.join(), f.priorities.join(), f.milestones.join(), f.projects.join(), props.query, sort, dir], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const validGroup = (ISSUE_GROUPS as readonly string[]).includes(rawGroup) || (rawGroup.startsWith("label:") && facets.scopes.includes(rawGroup.slice(6)));
@@ -283,6 +317,7 @@ export function IssuesView(
         ) : null}
         <span className="sd-toolbar-gap" />
         {shown.length !== scoped.length ? <span className="sd-muted sd-num">{t("filter.nOfM", { n: shown.length, m: scoped.length })}</span> : null}
+        <SortChip defs={ISSUE_SORT} fallback="updated" sort={sort} dir={dir} setParams={setParams} />
         <div className="sd-seg sd-layout-seg" role="group" aria-label={t("layout.label")}>
           {LAYOUTS.map(([l, Icon]) => (
             <button key={l} type="button" aria-label={t(`layout.${l}`)} aria-pressed={layout === l} title={t(`layout.${l}`)} onClick={() => setParams({ layout: l === "board" ? null : l, state: state === (l === "list" ? "open" : "all") ? null : state }, true)}>
@@ -309,12 +344,6 @@ export function IssuesView(
               {[...ISSUE_GROUPS.slice(0, 5), ...facets.scopes.slice(0, 6).map((s) => `label:${s}`), "none"].map((g) => (
                 <MenuItem key={g} checked={group === g} onClick={() => (setParams({ group: g === "status" ? null : g }, true), close())}>
                   {groupLabel(g)}
-                </MenuItem>
-              ))}
-              <MenuTitle>{t("display.orderBy")}</MenuTitle>
-              {ISSUE_SORTS.map((s) => (
-                <MenuItem key={s} checked={sort === s} onClick={() => (setParams({ sort: s === "updated" ? null : s }, true), close())}>
-                  {t(`display.sort.${s}`)}
                 </MenuItem>
               ))}
             </>
@@ -361,6 +390,7 @@ export function MrsView(props: ViewProps & { items: MrView[]; proof?: (m: MrView
   const { params, setParams, items } = props;
   const group: MrGroupBy = MR_GROUPS.find((g) => g === params.get("group")) ?? "status";
   const drafts = params.get("drafts") !== "0";
+  const { sort, dir } = readSort<MrSort, MrView>(MR_SORT, "updated", params.get("sort"), params.get("dir"));
   const f = { authors: readList(params, "a"), reviewers: readList(params, "rv"), labels: readList(params, "l"), targets: readList(params, "tg") };
   const facets = useMemo(() => {
     const people = new Map<string, string>();
@@ -377,16 +407,21 @@ export function MrsView(props: ViewProps & { items: MrView[]; proof?: (m: MrView
   }, [items]);
   const shown = useMemo(
     () =>
-      items.filter(
-        (m) =>
-          (drafts || !m.draft) &&
-          (!f.authors.length || f.authors.includes(m.author)) &&
-          (!f.reviewers.length || m.reviewers.some((r) => f.reviewers.includes(r))) &&
-          (!f.labels.length || f.labels.every((l) => m.labels.includes(l))) &&
-          (!f.targets.length || f.targets.includes(m.target)) &&
-          matchQuery(props.query, m.title, m.key, m.source, m.target, m.author, m.authorP?.name, m.labels.join(" ")),
+      sortBy(
+        items.filter(
+          (m) =>
+            (drafts || !m.draft) &&
+            (!f.authors.length || f.authors.includes(m.author)) &&
+            (!f.reviewers.length || m.reviewers.some((r) => f.reviewers.includes(r))) &&
+            (!f.labels.length || f.labels.every((l) => m.labels.includes(l))) &&
+            (!f.targets.length || f.targets.includes(m.target)) &&
+            matchQuery(props.query, m.title, m.key, m.source, m.target, m.author, m.authorP?.name, m.labels.join(" ")),
+        ),
+        MR_SORT[sort],
+        dir,
+        mrTie,
       ),
-    [items, drafts, f.authors.join(), f.reviewers.join(), f.labels.join(), f.targets.join(), props.query], // eslint-disable-line react-hooks/exhaustive-deps
+    [items, drafts, f.authors.join(), f.reviewers.join(), f.labels.join(), f.targets.join(), props.query, sort, dir], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const groups = useMemo(() => groupMrs(shown, group, t), [shown, group, t]);
   const [collapsed, toggle] = useCollapsed(`${props.view.id}:${group}`);
@@ -420,6 +455,7 @@ export function MrsView(props: ViewProps & { items: MrView[]; proof?: (m: MrView
         ) : null}
         <span className="sd-toolbar-gap" />
         {shown.length !== items.length ? <span className="sd-muted sd-num">{t("filter.nOfM", { n: shown.length, m: items.length })}</span> : null}
+        <SortChip defs={MR_SORT} fallback="updated" sort={sort} dir={dir} setParams={setParams} />
         <Popover
           align="end"
           button={({ open, toggle: tg }) => (
@@ -459,6 +495,7 @@ export function PipelinesView(props: ViewProps & { items: Pipeline[] }) {
   const t = useT();
   const { params, setParams, items } = props;
   const bucket: PipeBucket = PIPE_BUCKETS.find((b) => b === params.get("b")) ?? "all";
+  const { sort, dir } = readSort<PipeSort, Pipeline>(PIPE_SORT, "created", params.get("sort"), params.get("dir"));
   const f = { refs: readList(params, "ref"), sources: readList(params, "src") };
   const counts = useMemo(() => {
     const c: Record<PipeBucket, number> = { all: items.length, running: 0, failed: 0, success: 0, other: 0 };
@@ -474,14 +511,19 @@ export function PipelinesView(props: ViewProps & { items: Pipeline[] }) {
   );
   const shown = useMemo(
     () =>
-      items.filter(
-        (x) =>
-          (bucket === "all" || pipeBucket(x.status) === bucket) &&
-          (!f.refs.length || f.refs.includes(x.ref)) &&
-          (!f.sources.length || f.sources.includes(x.source)) &&
-          matchQuery(props.query, x.key, x.ref, x.sha, x.status, x.source, pipeTitle(x), x.user),
+      sortBy(
+        items.filter(
+          (x) =>
+            (bucket === "all" || pipeBucket(x.status) === bucket) &&
+            (!f.refs.length || f.refs.includes(x.ref)) &&
+            (!f.sources.length || f.sources.includes(x.source)) &&
+            matchQuery(props.query, x.key, x.ref, x.sha, x.status, x.source, pipeTitle(x), x.user),
+        ),
+        PIPE_SORT[sort],
+        dir,
+        pipeTie,
       ),
-    [items, bucket, f.refs.join(), f.sources.join(), props.query], // eslint-disable-line react-hooks/exhaustive-deps
+    [items, bucket, f.refs.join(), f.sources.join(), props.query, sort, dir], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const ids = useMemo(() => shown.map((x) => x.id), [shown]);
   const cursor = useListKeys({ ids, onOpen: props.onOpen, onEscape: props.onEscape, searchRef: props.searchRef });
@@ -504,6 +546,7 @@ export function PipelinesView(props: ViewProps & { items: Pipeline[] }) {
         ) : null}
         <span className="sd-toolbar-gap" />
         {shown.length !== items.length ? <span className="sd-muted sd-num">{t("filter.nOfM", { n: shown.length, m: items.length })}</span> : null}
+        <SortChip defs={PIPE_SORT} fallback="created" sort={sort} dir={dir} setParams={setParams} />
         {props.children}
       </Toolbar>
       <div className="sd-content">

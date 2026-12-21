@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleCheck, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, CircleAlert, CircleCheck, X } from "lucide-react";
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
 
 // ── Choice menu: a button that opens a filterable list (Linear's filter chips) ──
@@ -311,6 +311,64 @@ export function MenuItem(props: { icon?: ReactNode; checked?: boolean; onClick: 
 }
 
 export const MenuTitle = ({ children }: { children: ReactNode }) => <div className="sd-menu-title">{children}</div>;
+
+/**
+ * The Sort chip of a list toolbar: shows the field and direction in use, opens a field list and a
+ * direction list. Highlighted when it is not the view's default order.
+ */
+export function SortMenu<K extends string>(props: {
+  title: string;
+  dirTitle: string;
+  options: Array<{ value: K; label: string }>;
+  value: K;
+  dir: "asc" | "desc";
+  /** The two directions in the words of the current field, the field's usual one first. */
+  dirOptions: Array<{ value: "asc" | "desc"; label: string }>;
+  active: boolean;
+  onChange: (value: K, dir?: "asc" | "desc") => void;
+}) {
+  const current = props.options.find((o) => o.value === props.value)?.label ?? "";
+  const dirLabel = props.dirOptions.find((d) => d.value === props.dir)?.label ?? "";
+  const DirIcon = props.dir === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <Popover
+      align="end"
+      button={({ open, toggle }) => (
+        <button
+          type="button"
+          className={props.active ? "sd-chip sd-chip-on" : "sd-chip"}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          aria-label={`${props.title}: ${current}, ${dirLabel}`}
+          title={`${props.title}: ${current}, ${dirLabel}`}
+          onClick={toggle}
+        >
+          <ArrowUpDown className="sd-icon" aria-hidden="true" />
+          <span className="sd-chip-text">{current}</span>
+          <DirIcon className="sd-icon" aria-hidden="true" />
+        </button>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuTitle>{props.title}</MenuTitle>
+          {props.options.map((o) => (
+            <MenuItem key={o.value} checked={props.value === o.value} onClick={() => (props.onChange(o.value), close())}>
+              {o.label}
+            </MenuItem>
+          ))}
+          <div className="sd-menu-sep" role="separator" />
+          <MenuTitle>{props.dirTitle}</MenuTitle>
+          {props.dirOptions.map((d) => (
+            <MenuItem key={d.value} checked={props.dir === d.value} onClick={() => (props.onChange(props.value, d.value), close())}>
+              {d.label}
+            </MenuItem>
+          ))}
+        </>
+      )}
+    </Popover>
+  );
+}
 
 /**
  * A filter chip with a multi-select list (Linear): the chip reads "Assignee" when empty, the one

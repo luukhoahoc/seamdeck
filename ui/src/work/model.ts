@@ -163,16 +163,52 @@ export function readIssue(t: Ticket, platform: string, columnLabel: (col: string
 // ── Grouping, sorting, filtering ─────────────────────────────────────────
 export type IssueGroupBy = "status" | "priority" | "assignee" | "milestone" | "project" | "none" | `label:${string}`;
 export const ISSUE_GROUPS = ["status", "priority", "assignee", "milestone", "project", "none"] as const;
-export type IssueSort = "updated" | "created" | "priority" | "due" | "title";
-export const ISSUE_SORTS: IssueSort[] = ["updated", "created", "priority", "due", "title"];
+export type SortDir = "asc" | "desc";
+/** Picks the words for the direction ("Newest first" / "A → Z"): the catalog has `sort.dir.<kind>.<dir>`. */
+export type SortKind = "date" | "soon" | "text" | "count" | "prio" | "time" | "size";
+export interface SortDef<T> {
+  /** What the list is ordered by; null = no value, which goes last in either direction. */
+  key: (x: T) => string | number | null;
+  /** The direction a fresh pick starts in: newest first, A → Z, most first. */
+  dir: SortDir;
+  kind: SortKind;
+}
 
-export const cmp: Record<IssueSort, (a: Issue, b: Issue) => number> = {
-  updated: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
-  created: (a, b) => b.createdAt.localeCompare(a.createdAt),
-  priority: (a, b) => a.priority - b.priority || b.updatedAt.localeCompare(a.updatedAt),
-  due: (a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999"),
-  title: (a, b) => a.title.localeCompare(b.title),
+const order = (a: string | number, b: string | number) =>
+  typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+
+/** A sorted copy. Items with no value for the key stay at the end whatever the direction; `tie` orders equal ones. */
+export function sortBy<T>(items: readonly T[], def: SortDef<T>, dir: SortDir, tie?: (a: T, b: T) => number): T[] {
+  const sign = dir === "asc" ? 1 : -1;
+  return [...items].sort((a, b) => {
+    const x = def.key(a);
+    const y = def.key(b);
+    if (x == null || y == null) return x == null && y == null ? (tie?.(a, b) ?? 0) : x == null ? 1 : -1;
+    return sign * order(x, y) || (tie?.(a, b) ?? 0);
+  });
+}
+
+/** `?sort=` and `?dir=` → a valid pair; anything unknown falls back to the view's own order. */
+export function readSort<K extends string, T>(defs: Record<K, SortDef<T>>, fallback: K, rawSort: string | null, rawDir: string | null): { sort: K; dir: SortDir } {
+  const sort = (Object.keys(defs) as K[]).find((k) => k === rawSort) ?? fallback;
+  const dir: SortDir = rawDir === "asc" || rawDir === "desc" ? rawDir : defs[sort].dir;
+  return { sort, dir };
+}
+/** The URL patch for a pick: the defaults are left out so a plain link stays plain. */
+export function sortPatch<K extends string, T>(defs: Record<K, SortDef<T>>, fallback: K, sort: K, dir: SortDir): { sort: string | null; dir: string | null } {
+  return { sort: sort === fallback ? null : sort, dir: dir === defs[sort].dir ? null : dir };
+}
+
+export type IssueSort = "updated" | "created" | "priority" | "due" | "title" | "comments";
+export const ISSUE_SORT: Record<IssueSort, SortDef<Issue>> = {
+  updated: { key: (i) => i.updatedAt, dir: "desc", kind: "date" },
+  created: { key: (i) => i.createdAt, dir: "desc", kind: "date" },
+  priority: { key: (i) => (i.priority === 4 ? null : i.priority), dir: "asc", kind: "prio" },
+  due: { key: (i) => i.due, dir: "asc", kind: "soon" },
+  title: { key: (i) => i.title, dir: "asc", kind: "text" },
+  comments: { key: (i) => i.comments, dir: "desc", kind: "count" },
 };
+export const issueTie = (a: Issue, b: Issue) => b.updatedAt.localeCompare(a.updatedAt);
 
 /** Label scopes shared by at least two issues ("Team", "Stage"): extra group-by choices. */
 export function labelScopes(items: Issue[]): string[] {
@@ -278,6 +314,20 @@ export function readMr(m: Mr): MrView {
     tags: m.labels.filter((l) => !isScope(l, RE_STATUS)),
   };
 }
+/** GitLab sends the size as "12" or "1000+". */
+const changeCount = (m: MrView) => {
+  const n = Number.parseInt(String(m.changes ?? ""), 10);
+  return Number.isFinite(n) ? n : null;
+};
+export type MrSort = "updated" | "created" | "title" | "comments" | "size";
+export const MR_SORT: Record<MrSort, SortDef<MrView>> = {
+  updated: { key: (m) => m.updatedAt, dir: "desc", kind: "date" },
+  created: { key: (m) => m.createdAt, dir: "desc", kind: "date" },
+  title: { key: (m) => m.title, dir: "asc", kind: "text" },
+  comments: { key: (m) => m.comments, dir: "desc", kind: "count" },
+  size: { key: changeCount, dir: "desc", kind: "size" },
+};
+export const mrTie = (a: MrView, b: MrView) => b.updatedAt.localeCompare(a.updatedAt);
 export type MrGroupBy = "status" | "author" | "target" | "project" | "none";
 export const MR_GROUPS: MrGroupBy[] = ["status", "author", "target", "project", "none"];
 
@@ -287,6 +337,14 @@ export const PIPE_BUCKETS: PipeBucket[] = ["all", "running", "failed", "success"
 export const pipeBucket = (s: string): PipeBucket =>
   s === "success" ? "success" : s === "failed" ? "failed" : /^(running|pending|created|preparing|waiting_for_resource|scheduled)$/.test(s) ? "running" : "other";
 export const pipeTitle = (p: Pipeline) => (p.raw?.name as string | undefined) ?? "";
+export type PipeSort = "created" | "updated" | "duration" | "ref";
+export const PIPE_SORT: Record<PipeSort, SortDef<Pipeline>> = {
+  created: { key: (p) => p.createdAt, dir: "desc", kind: "date" },
+  updated: { key: (p) => p.updatedAt, dir: "desc", kind: "date" },
+  duration: { key: (p) => (typeof p.raw?.duration === "number" ? p.raw.duration : null), dir: "desc", kind: "time" },
+  ref: { key: (p) => p.ref, dir: "asc", kind: "text" },
+};
+export const pipeTie = (a: Pipeline, b: Pipeline) => b.createdAt.localeCompare(a.createdAt);
 
 // ── Diff and logs ────────────────────────────────────────────────────────
 export interface DiffRow {

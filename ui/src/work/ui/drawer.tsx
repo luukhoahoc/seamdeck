@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, ImagePlus, Link, Maximize2, MessageSquarePlus, Minimize2, Smile, X, Rocket } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, ExternalLink, ImagePlus, Link, Maximize2, MessageSquarePlus, Minimize2, Smile, X, Rocket } from "lucide-react";
 import { copyThen } from "../../host/clipboard";
 import { type ReactNode, createContext, useContext, useEffect, useState, type RefObject, useLayoutEffect, useRef } from "react";
 import { useHost } from "../../host/context";
@@ -229,10 +229,60 @@ export function Prop({ label, children }: { label: string; children: ReactNode }
   );
 }
 
-/** Comment threads, oldest first; a diff thread shows its file:line. */
-export function Threads({ threads, loading, base }: { threads: Thread[]; loading: boolean; base?: string }) {
+export type ActivityOrder = "asc" | "desc";
+const ORDER_KEY = "seamdeck.activityOrder";
+
+/** Oldest first (the tracker's own order) or newest first; the pick is kept for every drawer. */
+export function useActivityOrder() {
+  const [order, setOrder] = useState<ActivityOrder>(() => {
+    try {
+      return localStorage.getItem(ORDER_KEY) === "desc" ? "desc" : "asc";
+    } catch {
+      return "asc";
+    }
+  });
+  const set = (o: ActivityOrder) => {
+    setOrder(o);
+    try {
+      localStorage.setItem(ORDER_KEY, o);
+    } catch {
+      // storage is blocked: the pick lasts for this panel
+    }
+  };
+  return [order, set] as const;
+}
+
+/** Newest first lists a thread by its latest note, so a fresh reply brings it to the top; replies inside a thread stay in the order they were said. */
+export function orderThreads(threads: Thread[], order: ActivityOrder): Thread[] {
+  if (order === "asc") return threads;
+  const last = (th: Thread) => th.notes.reduce((m, n) => (n.createdAt > m ? n.createdAt : m), "");
+  return [...threads].sort((a, b) => last(b).localeCompare(last(a)));
+}
+
+/** The Activity header's sort toggle: shows the order in use, a click flips it. */
+export function ActivitySort({ order, onChange }: { order: ActivityOrder; onChange: (o: ActivityOrder) => void }) {
+  const t = useT();
+  const Icon = order === "asc" ? ArrowUp : ArrowDown;
+  const label = t(`sort.dir.date.${order === "asc" ? "asc" : "desc"}`);
+  return (
+    <button
+      type="button"
+      className="sd-btn sd-btn-ghost sd-sortbtn"
+      title={`${t("activity.sort")}: ${label}`}
+      aria-label={`${t("activity.sort")}: ${label}`}
+      onClick={() => onChange(order === "asc" ? "desc" : "asc")}
+    >
+      <Icon className="sd-icon" aria-hidden="true" />
+      {label}
+    </button>
+  );
+}
+
+/** Comment threads, oldest first unless `order` says otherwise; a diff thread shows its file:line. */
+export function Threads({ threads: all, loading, base, order = "asc" }: { threads: Thread[]; loading: boolean; base?: string; order?: ActivityOrder }) {
   const t = useT();
   const host = useHost();
+  const threads = orderThreads(all, order);
   if (loading) return <div className="sd-skeleton sd-skeleton-block" />;
   if (!threads.length) return <p className="sd-muted">{t("drawer.noActivity")}</p>;
   return (

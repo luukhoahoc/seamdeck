@@ -10,7 +10,7 @@ import type { Thread } from "../issues";
 import { type MrView, fmtDuration, labelText, parseDiff, readMr, stripLog } from "../model";
 import { type Approvals, type Job, type LineAt, type Mr, type Pipeline, type ReviewClient, type Tone, type Verdict, isStaleSha, pipeTone, stages } from "../review";
 import { sourceText } from "./layouts";
-import { Composer, DrawerShell, Prop, Threads, errText, fullDate, statusText } from "./drawer";
+import { ActivitySort, Composer, DrawerShell, Prop, Threads, errText, fullDate, statusText, useActivityOrder } from "./drawer";
 import type { ReactionClient } from "../reactions";
 import type { Upload } from "../upload";
 import { ReactCtx, ReactionBar, useReactions } from "./reactions";
@@ -404,6 +404,7 @@ export function MrDrawer(props: {
   const [approvals, setApprovals] = useState<Approvals | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [loadingNotes, setLoadingNotes] = useState(true);
+  const [order, setOrder] = useActivityOrder();
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [stale, setStale] = useState(false);
@@ -722,8 +723,9 @@ export function MrDrawer(props: {
             <div className="sd-section-head">
               <span>{t("drawer.activity")}</span>
               {nNotes ? <span className="sd-nav-count">{nNotes}</span> : null}
+              {threads.length > 1 ? <ActivitySort order={order} onChange={setOrder} /> : null}
             </div>
-            <Threads threads={threads} loading={loadingNotes} base={mr.url} />
+            <Threads threads={threads} loading={loadingNotes} base={mr.url} order={order} />
             {write ? (
               <Composer
                 upload={props.upload}
