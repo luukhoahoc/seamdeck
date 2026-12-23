@@ -66,6 +66,8 @@ async def verify(client, module, binary, env):
             ship = await rpc("insight.shipPrompt", {"project": project, "ref": "demo#12"})
             assert ship["result"]["topic"] == "RL", ship
             assert ship["result"]["text"].startswith("Ship demo#12"), ship
+            verify = await rpc("insight.flowPrompt", {"project": project, "topic": "RL", "ask": "verify"})
+            assert "seamdeck_record_check" in verify["result"]["text"], verify
         finally:
             child.terminate()
 

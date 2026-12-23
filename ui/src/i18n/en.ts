@@ -577,8 +577,6 @@ export const en = {
   "ins.coversShort": "covers {glob}",
   "nav.topics": "Topics",
   "nav.attention": "Needs attention",
-  "ins.topicPrompt":
-    "Insight topic {id} ({file}): {pass}/{total} checks pass, {fail} failing, {recheck} need a recheck, {blockers} open blockers. Read it before you change this work.",
   "ins.attnIntro":
     "Topics with a failing check, a check older than the code, or an open blocker.",
   "ins.topicsIntro":

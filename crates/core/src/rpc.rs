@@ -81,7 +81,7 @@ impl From<WorkError> for RpcError {
     }
 }
 
-pub const METHODS: [&str; 27] = [
+pub const METHODS: [&str; 28] = [
     "ping",
     "os.notify",
     "os.copy",
@@ -108,6 +108,7 @@ pub const METHODS: [&str; 27] = [
     "insight.gate",
     "insight.export",
     "insight.shipPrompt",
+    "insight.flowPrompt",
     "insight.language",
 ];
 
@@ -432,6 +433,27 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 },
             )?;
             Ok(json!({"text": text, "topic": topic}))
+        }
+        "insight.flowPrompt" => {
+            let ask = str_param(params, "ask")?;
+            let ask = prompt::Ask::parse(ask)
+                .ok_or_else(|| RpcError::params(format!("unknown ask {ask}")))?;
+            let ids: Vec<String> = match &params["ids"] {
+                Value::Null => Vec::new(),
+                v => serde_json::from_value(v.clone())
+                    .map_err(|_| RpcError::params("ids must be a list of strings"))?,
+            };
+            let place: prompt::Place = serde_json::from_value(params.clone())
+                .map_err(|e| RpcError::params(format!("env or mr: {e}")))?;
+            let text = prompt::for_topic(
+                &project(params)?,
+                str_param(params, "topic")?,
+                ask,
+                &ids,
+                &place,
+                language::load(&ctx.config_path),
+            )?;
+            Ok(json!({"text": text}))
         }
         "insight.language" => {
             // The language Insight is written in; `language: null` follows the chat.

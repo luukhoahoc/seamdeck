@@ -542,8 +542,6 @@ export const zh: Partial<Record<MessageKey, string>> = {
   "ins.coversShort": "覆盖 {glob}",
   "nav.topics": "主题",
   "nav.attention": "需要关注",
-  "ins.topicPrompt":
-    "Insight 主题 {id}（{file}）：{pass}/{total} 项检查通过，{fail} 项未通过，{recheck} 项需要复查，{blockers} 个阻塞项未解决。修改此工作前请先阅读。",
   "ins.attnIntro":
     "存在未通过的检查项、早于代码的检查项或未解决的阻塞项的主题。",
   "ins.topicsIntro":

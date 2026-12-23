@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use seamdeck_core::prompt::{self, Ask};
+use seamdeck_core::prompt::{self, Ask, Place};
 use serde_json::{Value, json};
 
 fn git(dir: &Path, args: &[&str]) {
@@ -41,7 +41,7 @@ fn repo(doc: &Value) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn ask(root: &Path, ask: Ask) -> String {
-    prompt::for_topic(root, "FX", ask, &[], None).unwrap()
+    prompt::for_topic(root, "FX", ask, &[], &Place::default(), None).unwrap()
 }
 
 #[test]
@@ -120,9 +120,33 @@ fn small_asks_name_their_rows_and_never_accept_a_path_as_evidence() {
             "{text}"
         );
     }
-    let one = prompt::for_topic(&root, "FX", Ask::Verify, &["CHK-NOPE".into()], None);
+    let one = prompt::for_topic(
+        &root,
+        "FX",
+        Ask::Verify,
+        &["CHK-NOPE".into()],
+        &Place::default(),
+        None,
+    );
     assert!(
         one.is_err(),
         "nothing to verify is an error, not an empty prompt"
     );
+}
+
+#[test]
+fn the_verify_prompt_names_the_place_but_asks_for_no_password() {
+    let (_t, root) = repo(&topic());
+    let place: Place = serde_json::from_value(json!({
+        "env": {"name": "Staging", "url": "https://staging.example.com", "account": "qa@example.com"},
+        "mr": {"key": "!3", "branch": "feat/x", "sha": "abcdef1", "url": "https://example.com/3"}
+    }))
+    .unwrap();
+    let text = prompt::for_topic(&root, "FX", Ask::Verify, &[], &place, None).unwrap();
+    assert!(
+        text.contains("Staging · https://staging.example.com · log in as qa@example.com"),
+        "{text}"
+    );
+    assert!(text.contains("Never print, ask for or write down a password"));
+    assert!(text.contains("merge request !3 (branch feat/x, commit abcdef1)"));
 }

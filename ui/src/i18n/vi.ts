@@ -576,8 +576,6 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "ins.coversShort": "phủ {glob}",
   "nav.topics": "Chủ đề",
   "nav.attention": "Cần xem",
-  "ins.topicPrompt":
-    "Insight topic {id} ({file}): {pass}/{total} check pass, {fail} fail, {recheck} cần kiểm lại, {blockers} việc chặn đang mở. Đọc nó trước khi sửa phần việc này.",
   "ins.attnIntro":
     "Các topic có check fail, check cũ hơn code, hoặc việc chặn đang mở.",
   "ins.topicsIntro":

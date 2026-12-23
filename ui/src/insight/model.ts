@@ -99,11 +99,22 @@ export function insightApi(h: HostPort, project: string) {
         project,
         ...q,
       }),
+    /** Every prompt about a topic is written by core, so all hosts and pages say the same. */
+    flowPrompt: (q: { topic: string; ask: Ask; ids?: string[]; env?: Env | null; mr?: MrRef | null }) =>
+      h.invoke<{ text: string }>("insight.flowPrompt", { project, ...q }),
     exportTable: (q: Selector & { format?: "mr" | "csv" }) =>
       h.invoke<{ text: string }>("insight.export", { project, ...q }),
   };
 }
 
+/** `step`: the current step of the topic's flow. `mention`: only point the agent at the topic. */
+export type Ask = "step" | "write_checks" | "verify" | "open_items" | "mention";
+export interface MrRef {
+  key: string;
+  branch: string;
+  sha: string;
+  url: string;
+}
 /** Which topic a gate, export or prompt is about: one of these. */
 export type Selector = { topic?: string; ref?: string; branch?: string };
 /** One gate finding (spec 06 §2.1). `diff.uncovered` lists the files. */
@@ -321,89 +332,6 @@ export function checklist(
       (c) =>
         `- [${shown(c) === "pass" ? "x" : " "}] ${c.id} · ${c.text}${c.how ? ` (${c.how.replace(/\r?\n/g, " ")})` : ""}`,
     ),
-  ].join("\n");
-}
-
-export interface HandOpts {
-  file: string;
-  env?: { name: string; url?: string; account?: string } | null;
-  mr?: { key: string; branch: string; sha: string; url: string } | null;
-}
-
-function where(o: HandOpts): string[] {
-  const e = o.env;
-  return [
-    o.mr
-      ? `Verify the code of merge request ${o.mr.key} (branch ${o.mr.branch}, commit ${shortSha(o.mr.sha) || "?"}): ${o.mr.url}`
-      : "",
-    e
-      ? [
-          `Environment: ${e.name}`,
-          e.url,
-          e.account ? `log in as ${e.account}` : "",
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : "",
-    e?.account
-      ? "Use the credentials already available for that account (a vault, a CLI session). Never print, ask for or write down a password."
-      : "",
-  ].filter(Boolean);
-}
-
-/** Verify checks for real and write the verdicts back into insight.json (BR-N03, BR-N04). */
-export function verifyPrompt(
-  topic: string,
-  checks: Check[],
-  o: HandOpts,
-): string {
-  return [
-    `Verify these ${checks.length} checks of the insight "${topic}" and record the results.`,
-    ...where(o),
-    `File: ${o.file}`,
-    ...(checks.length > 30
-      ? [checks.map((c) => c.id).join(", ")]
-      : checks.map(
-          (c) => `- ${c.id} · ${c.text}${c.how ? ` · ${c.how}` : ""}`,
-        )),
-    "For each check:",
-    "1. Prove it for real, the way its `how` says: the UI in a browser, the API over HTTP, a test, a reconciliation. A result read from code alone is not a pass.",
-    "2. Set status to pass or fail, with evidence (links or paths), checked_at (ISO time), commit (the SHA under test) and by. Keep the id and text.",
-    "3. When something is missing (an account, a mock, data), leave status not_verified and add an open item of kind blocker with an owner, listing the check in blocks.",
-    "Finally, summarize how many passed, failed and were left not verified, with the cause of each failure.",
-  ].join("\n");
-}
-
-/** Answer or chase open items. */
-export function openItemsPrompt(
-  topic: string,
-  items: OpenItem[],
-  o: HandOpts,
-): string {
-  return [
-    `These ${items.length} open items of the insight "${topic}" are still open.`,
-    `File: ${o.file}`,
-    ...items.map((x) => `- ${x.id} · ${x.kind} · owner ${x.owner}: ${x.text}`),
-    "For each: find the answer in the sources, the code or the tracker. When it is settled, set status resolved with a resolution; when the resolution is a choice, add a decision (append only; supersedes when it replaces one).",
-    "When the answer needs a person, draft the question for its owner instead of guessing.",
-  ].join("\n");
-}
-
-/** Find what in the Brief has no check yet and write checks for it (BR-N02). */
-export function writeChecksPrompt(
-  topic: string,
-  i: Insight,
-  o: HandOpts,
-): string {
-  return [
-    `Review the checks of the insight "${topic}" against its Brief and sources.`,
-    `File: ${o.file}`,
-    `Goal: ${i.brief.goal}`,
-    ...(i.brief.in_scope ?? []).map((s) => `- in scope: ${s}`),
-    "1. Each requirement or acceptance criterion needs at least one check: a sentence that can pass or fail, with layer, how and status not_verified.",
-    "2. Continue the existing CHK id numbering. Never renumber, reuse or delete an id; retire a check with retired: true (BR-Q01).",
-    "3. Keep it short: at most 3 checks per requirement and 40 per topic.",
-    "Finally, list the checks you added and the requirement each covers.",
   ].join("\n");
 }
 

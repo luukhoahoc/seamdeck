@@ -3,12 +3,12 @@ import { BookOpen, ChevronRight, CircleAlert, CircleCheck, ExternalLink, FileTex
 import { useEffect, useMemo, useState } from "react";
 import { copyThen } from "../host/clipboard";
 import { useHost } from "../host/context";
-import { useHand } from "../kit/hand";
+import { useAsk } from "./ask";
 import { TranslateProvider, useT } from "../i18n";
 import { useInsightT } from "./language";
 import { useNotify } from "../kit/overlay";
 import { CheckRow, topicTitle, useProject } from "./InsightPage";
-import { type GateIssue, type GateResult, type TopicFile, checklist, count, insightApi, live, loadEnvs, reportMarkdown, shortSha, shown, staleAgainst, verifyPrompt } from "./model";
+import { type GateIssue, type GateResult, type TopicFile, checklist, count, insightApi, live, loadEnvs, reportMarkdown, shortSha, shown, staleAgainst } from "./model";
 
 /**
  * The Insight of an issue or MR in Work (BR-N09): topics whose `refs` name it, their checks with
@@ -23,7 +23,7 @@ export function InsightForRef(props: {
 }) {
   const host = useHost();
   const notify = useNotify();
-  const hand = useHand();
+  const ask = useAsk();
   const [project] = useProject();
   const api = useMemo(() => (project ? insightApi(host, project) : null), [host, project]);
   const [topics, setTopics] = useState<TopicFile[] | null>(null);
@@ -101,7 +101,6 @@ export function InsightForRef(props: {
   const todo = checks.filter((c) => shown(c) !== "pass" || old(c));
   const envs = project ? loadEnvs(project) : { list: [], pick: "" };
   const env = envs.list.find((e) => e.name === envs.pick) ?? null;
-  const o = { file: `docs/insights/${topic.file}`, env, mr: props.mr ?? null };
   const title = topicTitle(topic);
   const label = props.mr?.key ?? props.refs[0] ?? "";
   const copy = (text: string) => copyThen(text, () => notify(t("drawer.copied")), (message) => notify(t("drawer.failed", { message }), "error"));
@@ -165,7 +164,7 @@ export function InsightForRef(props: {
         ) : null}
         <div className="sd-row-end sd-wrap">
           {todo.length ? (
-            <button type="button" className="sd-btn sd-btn-primary" title={t("ins.handHint")} onClick={() => void hand(verifyPrompt(topic.insight.topic, todo, o))}>
+            <button type="button" className="sd-btn sd-btn-primary" title={t("ins.handHint")} onClick={() => project && void ask(project, { topic: topic.insight.topic, ask: "verify", ids: todo.map((c) => c.id), env, mr: props.mr })}>
               <MessageSquarePlus className="sd-icon" />
               {t("ins.askVerify", { n: todo.length })}
             </button>

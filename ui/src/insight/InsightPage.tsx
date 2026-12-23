@@ -52,8 +52,8 @@ import {
 import { type FoundProject, coreApi } from "../core/api";
 import { copyThen } from "../host/clipboard";
 import { useHost } from "../host/context";
-import { useHand } from "../kit/hand";
-import { INTL, TranslateProvider, createT, useT } from "../i18n";
+import { useAsk } from "./ask";
+import { INTL, TranslateProvider, useT } from "../i18n";
 import { FlowsTab } from "./FlowsTab";
 import { useInsightT } from "./language";
 import { Affects, More, leadLines } from "./Prose";
@@ -93,7 +93,6 @@ import {
   live,
   loadEnvs,
   missingEvidence,
-  openItemsPrompt,
   reportCsv,
   reportMarkdown,
   refKey,
@@ -102,8 +101,6 @@ import {
   shown,
   signature,
   supersededBy,
-  verifyPrompt,
-  writeChecksPrompt,
 } from "./model";
 
 /** AC-I09: a file the agent writes shows up in at most 5 s. */
@@ -679,7 +676,7 @@ function TopicsList({
 }) {
   const t = useT();
   const host = useHost();
-  const hand = useHand();
+  const ask = useAsk();
   const single = useOverview(host, queue ? null : project);
   const ov = queue ?? single;
   if (!ov)
@@ -707,16 +704,6 @@ function TopicsList({
   const rows = active.rows;
   const title = (x: TopicSummary) =>
     topicTitle({ dir: x.dir, insight: { topic: x.id } } as TopicFile);
-  const prompt = (x: (typeof items)[number]) =>
-    createT("en")("ins.topicPrompt", {
-      id: x.id,
-      file: `${x.project}/${x.root}/${x.file}`,
-      pass: x.counts.pass,
-      total: x.counts.total,
-      fail: x.fail,
-      recheck: x.recheck ?? "?",
-      blockers: x.blockers,
-    });
   return (
     <div className="sd-content">
       <div className="sd-pagehead">
@@ -851,7 +838,7 @@ function TopicsList({
                         title={t("drawer.addToChat")}
                         onClick={(e) => {
                           e.stopPropagation();
-                          void hand(prompt(x));
+                          void ask(x.project, { topic: x.id, ask: "mention" });
                         }}
                       >
                         <MessageSquarePlus className="sd-icon" />
@@ -963,7 +950,6 @@ function Dossier(props: {
     saveEnvs(props.project, v);
     setEnvs(loadEnvs(props.project));
   };
-  const file = `${props.res.root.startsWith(props.project) ? "" : `${props.project}/`}${props.res.root}/${topic.file}`;
   const [asking, setAsking] = useState(false);
   const last = lastWrite(ins);
   const st = props.params.get("st")?.split(",").filter(Boolean) ?? [];
@@ -1182,7 +1168,7 @@ function Dossier(props: {
                 checks={checks}
                 staleIds={staleIds}
                 head={stale?.head ?? null}
-                file={file}
+                project={props.project}
                 env={env}
                 envs={envs}
                 setEnvs={updateEnvs}
@@ -1216,7 +1202,7 @@ function Dossier(props: {
             {tab === "open" ? (
               <OpenTab
                 ins={ins}
-                file={file}
+                project={props.project}
                 focus={focus}
                 goCheck={(id) => props.setParams({ tab: null, item: id }, true)}
               />
@@ -2052,7 +2038,7 @@ function ChecksTab(props: {
     { stale: boolean | null; reason: string; changed: string[] }
   >;
   head: string | null;
-  file: string;
+  project: string;
   env: Env | null;
   envs: { list: Env[]; pick: string };
   setEnvs: (v: { list: Env[]; pick: string }) => void;
@@ -2063,7 +2049,7 @@ function ChecksTab(props: {
 }) {
   const t = useT();
   const notify = useNotify();
-  const hand = useHand();
+  const ask = useAsk();
   const { ins, checks, params, setParams } = props;
   const q = (params.get("q") ?? "").trim().toLowerCase();
   const list = (k: string) => params.get(k)?.split(",").filter(Boolean) ?? [];
@@ -2146,7 +2132,6 @@ function ChecksTab(props: {
       </button>
     ) : null;
   const toVerify = rows.filter((c) => shown(c) !== "pass" || isStale(c));
-  const o = { file: props.file, env: props.env };
   const copy = (text: string) =>
     copyThen(
       text,
@@ -2161,7 +2146,7 @@ function ChecksTab(props: {
         <button
           type="button"
           className="sd-btn"
-          onClick={() => void hand(writeChecksPrompt(ins.topic, ins, o))}
+          onClick={() => void ask(props.project, { topic: ins.topic, ask: "write_checks" })}
         >
           <MessageSquarePlus className="sd-icon" />
           {t("ins.askWrite")}
@@ -2185,7 +2170,7 @@ function ChecksTab(props: {
               type="button"
               className="sd-btn sd-btn-primary"
               title={t("ins.handHint")}
-              onClick={() => void hand(verifyPrompt(ins.topic, toVerify, o))}
+              onClick={() => void ask(props.project, { topic: ins.topic, ask: "verify", ids: toVerify.map((c) => c.id), env: props.env })}
             >
               <MessageSquarePlus className="sd-icon" />
               {t("ins.askVerify", { n: toVerify.length })}
@@ -2223,7 +2208,7 @@ function ChecksTab(props: {
               {
                 icon: <MessageSquarePlus className="sd-icon" />,
                 label: t("ins.askWrite"),
-                run: () => void hand(writeChecksPrompt(ins.topic, ins, o)),
+                run: () => void ask(props.project, { topic: ins.topic, ask: "write_checks" }),
               },
             ]}
           />
@@ -2576,17 +2561,17 @@ export function CheckRow(props: {
 // ── Open items ───────────────────────────────────────────────────────────
 function OpenTab({
   ins,
-  file,
+  project,
   focus,
   goCheck,
 }: {
   ins: Insight;
-  file: string;
+  project: string;
   focus: string | null;
   goCheck: (id: string) => void;
 }) {
   const t = useT();
-  const hand = useHand();
+  const ask = useAsk();
   const [status, setStatus] = useState<"open" | "resolved" | "all">("open");
   const [kind, setKind] = useState<string[]>([]);
   const [owner, setOwner] = useState<string[]>([]);
@@ -2666,7 +2651,7 @@ function OpenTab({
             className="sd-btn"
             title={t("ins.handHint")}
             onClick={() =>
-              void hand(openItemsPrompt(ins.topic, openNow, { file }))
+              void ask(project, { topic: ins.topic, ask: "open_items", ids: openNow.map((x) => x.id) })
             }
           >
             <MessageSquarePlus className="sd-icon" />

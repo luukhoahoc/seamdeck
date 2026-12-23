@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::context::Selector;
@@ -245,6 +246,54 @@ pub enum Ask {
     WriteChecks,
     Verify,
     OpenItems,
+    /// No work: only point the agent at the topic.
+    Mention,
+}
+
+/// Where the work can be checked, as the page knows it.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Place {
+    pub env: Option<Env>,
+    pub mr: Option<MrRef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Env {
+    pub name: String,
+    pub url: Option<String>,
+    pub account: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MrRef {
+    pub key: String,
+    pub branch: String,
+    pub sha: String,
+    pub url: String,
+}
+
+impl Place {
+    fn lines(&self) -> String {
+        let mut out = String::new();
+        if let Some(m) = &self.mr {
+            out.push_str(&format!(
+                "\n\nVerify the code of merge request {} (branch {}, commit {}): {}",
+                m.key, m.branch, m.sha, m.url
+            ));
+        }
+        if let Some(e) = &self.env {
+            let filled = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
+            let mut cells = vec![e.name.clone()];
+            cells.extend(filled(&e.url));
+            let account = filled(&e.account);
+            cells.extend(account.iter().map(|a| format!("log in as {a}")));
+            out.push_str(&format!("\n\nEnvironment: {}", cells.join(" · ")));
+            if account.is_some() {
+                out.push_str("\nUse the credentials already available for that account (a vault, a CLI session). Never print, ask for or write down a password.");
+            }
+        }
+        out
+    }
 }
 
 impl Ask {
@@ -254,6 +303,7 @@ impl Ask {
             "write_checks" => Some(Self::WriteChecks),
             "verify" => Some(Self::Verify),
             "open_items" => Some(Self::OpenItems),
+            "mention" => Some(Self::Mention),
             _ => None,
         }
     }
@@ -266,6 +316,7 @@ pub fn for_topic(
     topic: &str,
     ask: Ask,
     ids: &[String],
+    place: &Place,
     saved: Option<Language>,
 ) -> Result<String, WorkError> {
     let all = insight::read(project)?;
@@ -307,6 +358,11 @@ pub fn for_topic(
     let context = format!("Call `seamdeck_context` with topic \"{topic}\" (cwd \"{cwd}\") first.");
     let nothing = |what: &str| Err(WorkError::Invalid(format!("{topic} has no {what}")));
     let body = match ask {
+        Ask::Mention => {
+            return Ok(format!(
+                "Insight topic \"{topic}\": {context} Read it before you change this work."
+            ));
+        }
         Ask::Step => match topic_flow(project, topic)? {
             Value::Null => {
                 let Some(reference) = doc["refs"][0].as_str() else {
@@ -373,7 +429,8 @@ Look for each answer in the sources, the code and the tracker. When you find it,
     let written = doc["language"].as_str().and_then(Language::parse);
     let writing = language::language_line(written.or(saved));
     Ok(format!(
-        "{body}\n\n{NO_SIDE_EFFECTS}\n\n{writing} {}",
+        "{body}{}\n\n{NO_SIDE_EFFECTS}\n\n{writing} {}",
+        place.lines(),
         language::WRITING_RULES
     ))
 }

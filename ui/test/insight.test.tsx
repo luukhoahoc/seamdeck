@@ -10,7 +10,7 @@ import { excalidrawSvg, naturalSize } from "../src/insight/Diagram";
 import { resetInsightCache } from "../src/insight/InsightPage";
 import { resetOverview } from "../src/insight/overview";
 import demo from "../../fixtures/insight-demo/docs/insights/login-rate-limit/insight.json";
-import { type ReadResult, type TopicFile, checklist, reportCsv, reportMarkdown, shown, staleAgainst, verifyPrompt } from "../src/insight/model";
+import { type ReadResult, type TopicFile, checklist, reportCsv, reportMarkdown, shown, staleAgainst } from "../src/insight/model";
 
 // The demo fixture core reads in its own tests: one topic, checks of every status, a blocker.
 const insight = demo as unknown as Insight;
@@ -49,6 +49,8 @@ function fakeCore(o: { stale?: string[]; head?: string | null; composer?: boolea
           case "insight.file":
             if (String(params.path).endsWith(".html")) return { path: params.path, kind: "html", text: "<h1>Login</h1><script>parent.pwned=1</script>" };
             return { path: params.path, kind: "mermaid", text: "flowchart LR\n  A --> B" };
+          case "insight.flowPrompt":
+            return { text: `core wrote ${String(params.ask)}` };
           case "insight.forRef":
             return { ref: params.ref, topics: params.ref === "demo#12" ? [topic] : [] };
           default:
@@ -110,13 +112,6 @@ describe("insight model", () => {
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(csv.split("\r\n")[0]).toBe("\uFEFFID,Check,Layer,How,Dev,Dev evidence,QC,QC evidence");
     expect(checklist("RL", insight.checks)).toContain("- [x] CHK-RL-01");
-  });
-
-  it("the verify prompt names the environment and account but asks for no password", () => {
-    const p = verifyPrompt("RL", insight.checks.slice(4), { file: "docs/insights/x/insight.json", env: { name: "Staging", url: "https://staging.example.com", account: "qa@example.com" } });
-    expect(p).toContain("Staging · https://staging.example.com · log in as qa@example.com");
-    expect(p).toContain("Never print, ask for or write down a password");
-    expect(p).toContain("CHK-RL-05");
   });
 
   it("a Mermaid picture keeps its drawn size instead of stretching to the card", () => {
@@ -311,8 +306,12 @@ describe("Insight page", () => {
     renderApp(host, "#/insight?topic=login-rate-limit");
     fireEvent.click(await screen.findByRole("button", { name: /Verify 3 with the agent/ }));
     await waitFor(() => expect(chat).toHaveLength(1));
-    expect(chat[0]).toContain("CHK-RL-04");
-    expect(chat[0]).not.toContain("CHK-RL-01 ·");
+    // AC-6: core writes the prompt, for the rows on screen.
+    expect(chat[0]).toBe("core wrote verify");
+    const asked = calls.find((c) => c.method === "insight.flowPrompt")?.params;
+    expect(asked).toMatchObject({ project: PROJECT, topic: "RL", ask: "verify" });
+    expect(asked?.ids).toContain("CHK-RL-04");
+    expect(asked?.ids).not.toContain("CHK-RL-01");
     expect(calls.some((c) => c.method.startsWith("chat"))).toBe(false);
   });
 
