@@ -1,6 +1,6 @@
 {
   "name": "@seamdeck/openchamber",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Seamdeck Work and Insight as an OpenChamber panel, page and phone tab",
   "license": "MIT",
   "private": true,
