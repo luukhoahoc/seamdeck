@@ -182,6 +182,18 @@ fn a_topic_goes_through_the_whole_flow_and_a_commit_reopens_the_review() {
     verdict(&root, "builder", &git(&root, &["rev-parse", "HEAD"]));
     let stale = ["delivery.review_stale", "delivery.approval"].map(str::to_owned);
     assert_eq!(gate(&root, "full"), (1, stale.to_vec()));
+
+    // Putting the reviewed text back on disk does not hide the unreviewed commit in HEAD.
+    fs::write(root.join("src/a.rs"), "fn a() { b() }\n").unwrap();
+    let hidden = gate(&root, "full").1;
+    assert!(
+        stale.iter().all(|r| hidden.contains(r)),
+        "HEAD is not what was reviewed: {hidden:?}"
+    );
+    // Committed as well, HEAD holds exactly the reviewed code again.
+    git(&root, &["commit", "-qam", "back to the reviewed code"]);
+    let back = gate(&root, "full").1;
+    assert!(!stale.iter().any(|r| back.contains(r)), "{back:?}");
 }
 
 /// AC-9: the page approves exactly what it showed, and nothing is written when that changed.

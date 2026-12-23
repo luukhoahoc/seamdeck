@@ -49,8 +49,10 @@ fn invalid(m: impl Into<String>) -> WorkError {
     WorkError::Invalid(m.into())
 }
 
-/// Covered files that differ from `commit`, committed or not. A topic whose checks cover nothing
-/// is held to every file the gate looks at.
+/// Covered files whose content is not what it was at `commit`, in HEAD or on disk. HEAD is compared
+/// too: restoring a file on disk must not hide a commit nobody reviewed. Content decides, not
+/// history, so a rebase or squash merge of the same code keeps the review. A topic whose checks
+/// cover nothing is held to every file the gate looks at.
 fn moved(project: &Path, commit: &str, covers: &[String]) -> Moved {
     let spec = format!("{commit}^{{commit}}");
     if !is_sha(commit) || git(project, &["rev-parse", "--verify", "--quiet", &spec]).is_none() {
@@ -58,8 +60,13 @@ fn moved(project: &Path, commit: &str, covers: &[String]) -> Moved {
     }
     let covered = gate::globs(covers);
     let ignored = gate::globs(&gate::DEFAULT_IGNORE.map(str::to_owned));
+    let diff = ["diff", "--name-only", "--no-renames", commit, "HEAD", "--"];
+    let Some(in_head) = git(project, &diff) else {
+        return Moved::Unknown(format!("commit {commit:.7} cannot be compared with HEAD"));
+    };
     let mut files: Vec<String> = gate::local_changes(project, commit)
         .into_iter()
+        .chain(in_head.lines().map(str::to_owned))
         .filter(|f| !ignored.is_match(f) && (covers.is_empty() || covered.is_match(f)))
         .collect();
     files.sort();

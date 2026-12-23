@@ -1043,7 +1043,7 @@ function Dossier(props: {
             ) : null}
           </div>
         </header>
-        <FlowStrip api={api} project={props.project} topic={topic} stamp={props.stamp} />
+        <FlowStrip key={topic.dir} api={api} project={props.project} topic={topic} stamp={props.stamp} />
         <div className="sd-proofrow">
           <ProofBar n={n} />
           <div className="sd-legend">

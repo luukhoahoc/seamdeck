@@ -121,7 +121,7 @@ export function InsightForRef(props: {
           <b>{title}</b>
           <span className="sd-muted">{t("ins.statsChecks", { pass: n.pass, fail: n.fail, nv: n.not_verified })}</span>
         </p>
-        {api && project ? <FlowStrip api={api} project={project} topic={topic} onChanged={() => setTurn((x) => x + 1)} /> : null}
+        {api && project ? <FlowStrip key={topic.dir} api={api} project={project} topic={topic} onChanged={() => setTurn((x) => x + 1)} /> : null}
         {head ? (
           <p className="sd-muted">
             {t("ins.onHead", { sha: shortSha(head), fresh, n: checks.length })}
