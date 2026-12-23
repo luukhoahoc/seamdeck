@@ -231,7 +231,7 @@ export function ImageViewer(props: { src: string; alt: string; href: string | nu
     <dialog
       ref={ref}
       // Codex keeps a draggable title bar on top of every page: start below it.
-      className={host?.id === "codex" ? "sd-imgview sd-imgview-chrome" : "sd-imgview"}
+      className="sd-imgview"
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();

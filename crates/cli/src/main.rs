@@ -56,18 +56,15 @@ enum Command {
         /// Directory for serve.sock and serve.lock (default: $XDG_RUNTIME_DIR/seamdeck).
         #[arg(long)]
         dir: Option<PathBuf>,
-        /// Also keep the UI in Codex desktop (one CDP connection to its DevTools port).
-        #[arg(long)]
+        // Ignored: services written before 0.6 pass these to inject the UI into Codex desktop.
+        // ChatGPT desktop now opens Seamdeck through the plugin.
+        #[arg(long, hide = true)]
         codex: bool,
-        /// Codex desktop's DevTools port on 127.0.0.1.
-        #[arg(long, default_value_t = 9230)]
-        codex_port: u16,
-        /// Directory with the Codex bundle (host.js, seamdeck.js, seamdeck.css, mermaid.js).
-        #[arg(long, default_value = "ui/dist/codex")]
-        codex_ui: PathBuf,
-        /// Features shown in Codex: work, insight, fast (Fast: the composer switch a local proxy
-        /// reads).
-        #[arg(long, value_delimiter = ',', default_value = "work,insight")]
+        #[arg(long, hide = true)]
+        codex_port: Option<u16>,
+        #[arg(long, hide = true)]
+        codex_ui: Option<PathBuf>,
+        #[arg(long, hide = true, value_delimiter = ',')]
         codex_features: Vec<String>,
     },
     /// Open the UI in a browser tab: serves ui/dist and a token-protected JSON-RPC endpoint on
@@ -308,10 +305,15 @@ fn main() -> ExitCode {
             stdio: false,
             dir,
             codex,
-            codex_port,
-            codex_ui,
-            codex_features,
-        } => serve(dir, codex.then_some((codex_port, codex_ui, codex_features))),
+            ..
+        } => {
+            if codex {
+                eprintln!(
+                    "seamdeck serve: --codex is ignored. ChatGPT desktop opens Seamdeck through the seamdeck plugin."
+                );
+            }
+            serve(dir)
+        }
         Command::Web { port, ui, project } => web(port, &ui, project),
         Command::Host {
             id,
@@ -855,11 +857,8 @@ fn web(port: u16, ui: &std::path::Path, project: Option<PathBuf>) -> ExitCode {
     }
 }
 
-/// `serve --codex`: DevTools port, bundle directory, features.
-type CodexArgs = Option<(u16, PathBuf, Vec<String>)>;
-
 #[cfg(unix)]
-fn serve(dir: Option<PathBuf>, codex: CodexArgs) -> ExitCode {
+fn serve(dir: Option<PathBuf>) -> ExitCode {
     use seamdeck_core::rpc::Settings;
     use seamdeck_core::serve::{self, Start};
     let Some(dir) = dir.or_else(serve::default_dir) else {
@@ -880,25 +879,6 @@ fn serve(dir: Option<PathBuf>, codex: CodexArgs) -> ExitCode {
                 config_path,
                 audit_path: config::default_audit_path(),
             };
-            if let Some((port, ui, features)) = codex {
-                let ui = match ui.canonicalize() {
-                    Ok(p) if p.join("host.js").is_file() => p,
-                    _ => {
-                        return usage_error(&format!(
-                            "{}: no host.js here (build the UI: cd ui && pnpm build)",
-                            ui.display()
-                        ));
-                    }
-                };
-                let mut opts = seamdeck_cdp::Options::new(ui);
-                opts.port = port;
-                opts.features = features;
-                let s = std::sync::Arc::new(Settings {
-                    config_path: settings.config_path.clone(),
-                    audit_path: settings.audit_path.clone(),
-                });
-                std::thread::spawn(move || seamdeck_cdp::run(opts, s));
-            }
             match server.run(settings) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => usage_error(&e),
@@ -909,7 +889,7 @@ fn serve(dir: Option<PathBuf>, codex: CodexArgs) -> ExitCode {
 }
 
 #[cfg(not(unix))]
-fn serve(_dir: Option<PathBuf>, _codex: CodexArgs) -> ExitCode {
+fn serve(_dir: Option<PathBuf>) -> ExitCode {
     usage_error("shared sockets require Unix; use seamdeck serve --stdio for a private connection")
 }
 

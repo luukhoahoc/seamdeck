@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "seamdeck",
   "display_name": "Seamdeck",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "description": "Issues, merge requests and project insight for a Git project, as one app page.",
   "author": {
     "name": "Seamdeck"

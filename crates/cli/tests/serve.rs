@@ -36,9 +36,14 @@ fn cmd(home: &Path) -> Command {
 }
 
 fn start() -> Serve {
+    start_with(&[])
+}
+
+fn start_with(flags: &[&str]) -> Serve {
     let dir = tempfile::tempdir().unwrap();
     let child = cmd(dir.path())
         .arg("serve")
+        .args(flags)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -266,6 +271,21 @@ fn list_cache_survives_reconnect_but_not_a_write() {
     next.req("work.host.set", json!({"host":"hermes", "write":true}));
     assert!(next.req("work.cli", write).get("result").is_some());
     assert_eq!(read(&mut next), "[3]\n");
+}
+
+#[test]
+fn a_service_written_before_0_6_still_starts() {
+    let s = start_with(&[
+        "--codex",
+        "--codex-ui",
+        "/gone",
+        "--codex-port",
+        "9230",
+        "--codex-features",
+        "work,insight,fast",
+    ]);
+    let hello = s.connect().req("hello", json!({"host": "codex"}));
+    assert!(hello["error"].is_null(), "{hello}");
 }
 
 #[test]

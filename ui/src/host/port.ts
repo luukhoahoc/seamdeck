@@ -1,6 +1,6 @@
 /**
- * HostPort (spec 4.3): the only way the UI reaches its host. Every host adapter (omp, Codex,
- * Hermes, MCP App, web) implements this; the UI never touches a host's own globals (BR-X01).
+ * HostPort (spec 4.3): the only way the UI reaches its host. Every host adapter (omp, Hermes,
+ * MCP App, web) implements this; the UI never touches a host's own globals (BR-X01).
  */
 export interface HostPort {
   /** Stable host id: omp, codex, hermes, antigravity, claude-desktop, mcp, web. Capabilities in work.json are keyed by it. */
@@ -24,15 +24,13 @@ export interface HostPort {
   locale(): string;
   /** A host whose language can change under the page calls back on every change. */
   onLocaleChange?(cb: () => void): () => void;
-  /** A host whose open project changes under the page (Codex) calls back on every change. */
+  /** A host whose open project changes under the page (MCP App) calls back on every change. */
   onProjectChange?(cb: () => void): () => void;
   /**
    * A host that can show the page both as a full page and as a side panel beside the chat
    * (Hermes). `mode` is where this page is now; `toggle` moves it to the other one.
    */
   surface?: { readonly mode: "page" | "panel"; toggle(): void };
-  /** A host whose surface changes without remounting the page (Codex) calls back on every change. */
-  onSurfaceChange?(cb: () => void): () => void;
 }
 
 export interface LegacyWork {

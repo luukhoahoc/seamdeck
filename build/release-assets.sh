@@ -35,8 +35,7 @@ pack() { # pack OS BIN
   done
   cp "$pkg/seamdeck.mcpb" "$OUT/seamdeck-claude-desktop-$os.mcpb"
   (cd "$pkg/codex-plugin" && zip -qr -X "$OUT/seamdeck-codex-$os.zip" .)
-  if [[ $os = linux-x64 ]]; then # the Codex and Hermes bundles are plain JS/Python: identical on every OS
-    tar -czf "$OUT/seamdeck-codex-ui.tar.gz" -C "$pkg/codex-ui" .
+  if [[ $os = linux-x64 ]]; then # the Hermes bundle is plain JS/Python: identical on every OS
     (cd "$pkg/hermes" && zip -qr -X "$OUT/seamdeck-hermes-plugin.zip" seamdeck)
   fi
 }

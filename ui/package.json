@@ -2,7 +2,7 @@
   "name": "@seamdeck/ui",
   "private": true,
   "type": "module",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "description": "seamdeck UI: one bundle for every host, talks to core through HostPort",
   "scripts": {
     "build": "node scripts/build.mjs && node scripts/build-mcp-app.mjs",

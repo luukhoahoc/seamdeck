@@ -1,4 +1,4 @@
-//! AC-X12 / BR-X09: code that is not Rust lives only in `ui/`, `hosts/codex/host.js`,
+//! AC-X12 / BR-X09: code that is not Rust lives only in `ui/`,
 //! `hosts/hermes/plugin_api.py` and the two Claude Code plugin modules under
 //! `hosts/claude-code/hooks/`, the VS Code bridge and its tests, the OpenChamber service and
 //! its test, and the Zed smoke check
@@ -15,7 +15,6 @@ const SCRIPT_EXT: &[&str] = &[
 ];
 const ALLOWED_DIRS: &[&str] = &["ui/", "build/", "test/", "docs/design/"];
 const ALLOWED_FILES: &[&str] = &[
-    "hosts/codex/host.js",
     "hosts/hermes/plugin_api.py",
     // Claude Code loads plugin modules from the plugin folder itself, so these cannot live in ui/.
     "hosts/claude-code/hooks/register.tsx",
@@ -261,7 +260,7 @@ fn the_check_catches_what_it_must() {
         "ui/scripts/build.mjs",
         "build/x.js",
         "test/x.py",
-        "hosts/codex/host.js",
+        "hosts/hermes/plugin_api.py",
         "hosts/claude-code/hooks/register.tsx",
         "README.md",
         "crates/core/src/lib.rs",

@@ -1,6 +1,5 @@
 // Build the bundles:
 //   dist/{index.html, favicon.svg, seamdeck.js, seamdeck.css}  the web page (`seamdeck web`)
-//   dist/codex/{seamdeck.js, seamdeck.css, mermaid.js}  injected into Codex desktop (`seamdeck serve --codex`)
 //   dist/openchamber/{panel/main.js, panel/main.css, service/main.js}  the OpenChamber extension (build/package-openchamber.sh)
 import { build } from "esbuild";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -9,7 +8,7 @@ import { scopeCss } from "./scope-css.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 await rm(`${root}dist`, { recursive: true, force: true });
-await mkdir(`${root}dist/codex`, { recursive: true });
+await mkdir(`${root}dist`, { recursive: true });
 
 const common = {
   absWorkingDir: root,
@@ -33,35 +32,6 @@ await build({
 });
 await copyFile(`${root}src/web/index.html`, `${root}dist/index.html`);
 await copyFile(`${root}src/web/favicon.svg`, `${root}dist/favicon.svg`);
-
-// Codex: one classic script (CDP evaluates it, there is no module loader), Mermaid as a second
-// script, and the stylesheet scoped to `.sd-scope` so neither page restyles the other.
-const codex = {
-  name: "codex",
-  setup(b) {
-    b.onResolve({ filter: /^\.\/mermaid$/ }, (a) =>
-      a.importer.endsWith("Diagram.tsx") ? { path: `${root}src/codex/mermaid.ts` } : undefined,
-    );
-    b.onLoad({ filter: /\.css$/ }, async (a) => ({ contents: scopeCss(await readFile(a.path, "utf8")), loader: "css" }));
-  },
-};
-await build({
-  ...common,
-  entryPoints: { seamdeck: "src/codex/main.tsx" },
-  format: "iife",
-  target: ["es2022", "chrome120"],
-  outdir: "dist/codex",
-  plugins: [codex],
-});
-await build({
-  ...common,
-  entryPoints: { mermaid: "src/codex/mermaid-global.ts" },
-  format: "iife",
-  target: "es2022",
-  outdir: "dist/codex",
-});
-// The script core injects first: rail button, surfaces, bridge (hosts/codex/host.js).
-await copyFile(`${root}../hosts/codex/host.js`, `${root}dist/codex/host.js`);
 
 // The Hermes SDK loads one ESM file and shares its own React with the plugin.
 const hermes = `${root}dist/hermes/seamdeck`;
@@ -87,7 +57,7 @@ await build({
 });
 const entry = await readFile(`${root}../hosts/hermes/plugin_api.py`, "utf8");
 await mkdir(`${hermes}/dashboard`, { recursive: true });
-await writeFile(`${hermes}/plugin.yaml`, "name: seamdeck\nversion: 0.5.6\ndescription: Work and Insight backed by the local Seamdeck daemon\n");
+await writeFile(`${hermes}/plugin.yaml`, "name: seamdeck\nversion: 0.6.0\ndescription: Work and Insight backed by the local Seamdeck daemon\n");
 await writeFile(`${hermes}/__init__.py`, '"""Seamdeck Hermes plugin entrypoint."""\n\n\ndef register(ctx) -> None:\n    """Expose Seamdeck through its dashboard API and desktop contribution."""\n    return None\n');
 await writeFile(`${hermes}/dashboard/manifest.json`, JSON.stringify({ name: "seamdeck", api: "plugin_api.py" }) + "\n");
 // FastAPI is supplied by Hermes, not a runtime dependency of the repository's shim.

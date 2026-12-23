@@ -5,6 +5,8 @@
 //! Spoken by hand (newline-delimited JSON-RPC 2.0, MCP stdio transport) instead of `rmcp`: the
 //! core is blocking and three tools do not justify an async runtime (docs/plan/p2.md).
 
+#[cfg(unix)]
+use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -15,6 +17,8 @@ use std::sync::{Arc, Mutex};
 use seamdeck_core::context::{self, CheckUpdate, NewDecision, OpenItemChange, Selector};
 use seamdeck_core::gate::{self, Mode};
 use seamdeck_core::model::{Actor, ActorKind, OpenItemKind, Status};
+#[cfg(unix)]
+use seamdeck_core::projects;
 use seamdeck_core::{codemap, prompt};
 use serde_json::{Value, json};
 
@@ -47,6 +51,9 @@ const APP_HTML_MAX: u64 = 8 * 1024 * 1024;
 /// The host id Claude Desktop's launcher passes; it gets the side-panel preference.
 #[cfg(unix)]
 const CLAUDE_HOST: &str = "claude-desktop";
+/// The host id of the Codex plugin; ChatGPT desktop reads `openai/ui` entrypoints from its tools.
+#[cfg(unix)]
+const CODEX_HOST: &str = "codex";
 /// Core commands the view may have running at once; more wait on the reader.
 #[cfg(unix)]
 const MAX_IN_FLIGHT: usize = 8;
@@ -59,10 +66,38 @@ struct Bridge {
     settings: seamdeck_core::rpc::Settings,
     host: String,
     current: Arc<Mutex<Option<PathBuf>>>,
+    /// Codex's directory, when the host is Codex.
+    codex: Option<PathBuf>,
+    /// The repository of each Codex thread that has one.
+    threads: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 
 #[cfg(unix)]
 impl Bridge {
+    /// The repository the view shows. Codex says which thread a call belongs to, so each thread's
+    /// tab follows its own: what the agent named there, else the thread's directory. A chat with no
+    /// message yet has neither and shows the project selected in Codex.
+    fn project(&self, thread: Option<&str>) -> Option<PathBuf> {
+        let current = self
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(codex) = &self.codex else {
+            return current;
+        };
+        if let Some(thread) = thread {
+            let mut threads = self.threads.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(root) = threads.get(thread) {
+                return Some(root.clone());
+            }
+            if let Some(root) = projects::codex_thread_project(codex, thread) {
+                threads.insert(thread.to_owned(), root.clone());
+                return Some(root);
+            }
+        }
+        projects::codex_selected_project(codex).or(current)
+    }
     fn call(&self, p: &Value) -> Result<Value, (i64, String)> {
         let args = p.get("arguments").unwrap_or(&Value::Null);
         let obj = args
@@ -84,11 +119,7 @@ impl Bridge {
             Some(_) => return Err((-32602, "seamdeck_rpc: params must be an object".into())),
         };
         let reply = if method == "app.info" {
-            let project = self
-                .current
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            let project = self.project(p["_meta"]["threadId"].as_str());
             Ok(json!({"host": self.host, "project": project}))
         } else {
             let ctx = seamdeck_core::rpc::Context {
@@ -106,6 +137,16 @@ impl Bridge {
         };
         Ok(json!({"content":[{"type":"text","text":body.to_string()}],"isError":is_error}))
     }
+}
+/// The `sd` glyph (docs/brand/glyph.svg) in plain black. The host uses a tool icon as a mask and
+/// paints it with the text colour, so light ink would come out invisible.
+#[cfg(unix)]
+fn glyph_icons() -> Value {
+    let src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E\
+               %3Cpath d='M1 7A2 2 0 0 1 3 5H7V7H3V9H5A2 2 0 0 1 7 11V13A2 2 0 0 1 5 15H1V13H5V11H3A2 2 0 0 1 1 9Z'/%3E\
+               %3Cpath fill-rule='evenodd' d='M13 1H15V15H11A3 3 0 0 1 8 12V8A3 3 0 0 1 11 5H13ZM13 7V13H11A1 1 0 0 1 10 12V8A1 1 0 0 1 11 7Z'/%3E\
+               %3C/svg%3E";
+    json!([{"src":src,"mimeType":"image/svg+xml","sizes":["any"]}])
 }
 #[cfg(unix)]
 fn app_tool(name: &str, uri: &str) -> Value {
@@ -150,6 +191,10 @@ impl AppServer {
             settings,
             host: host.to_owned(),
             current,
+            codex: std::env::var_os("HOME")
+                .filter(|_| host == CODEX_HOST)
+                .map(|home| projects::codex_dir(Path::new(&home))),
+            threads: Arc::default(),
         };
         Self::build(project, html, Some(bridge))
     }
@@ -193,9 +238,10 @@ impl AppServer {
         self
     }
     /// The repository a call works on. `cwd` (absolute, any folder inside a Git work tree) wins and
-    /// becomes the current project; without it the current project is used. Found by walking up to
+    /// becomes the current project (and that of the Codex `thread` that named it); without it the
+    /// current project is used. Found by walking up to
     /// the nearest `.git`, never by running git: the path comes from a model.
-    fn resolve(&self, args: &Value) -> Result<PathBuf, String> {
+    fn resolve(&self, args: &Value, thread: Option<&str>) -> Result<PathBuf, String> {
         let mut current = self.current.lock().unwrap_or_else(|e| e.into_inner());
         let Some(cwd) = args["cwd"].as_str().filter(|c| !c.is_empty()) else {
             return current.clone().ok_or_else(|| {
@@ -214,6 +260,10 @@ impl AppServer {
             .ok_or_else(|| format!("{cwd}: not inside a Git repository"))?
             .to_owned();
         *current = Some(root.clone());
+        if let (Some(bridge), Some(thread)) = (&self.bridge, thread) {
+            let mut threads = bridge.threads.lock().unwrap_or_else(|e| e.into_inner());
+            threads.insert(thread.to_owned(), root.clone());
+        }
         Ok(root)
     }
     fn uri(&self) -> &'static str {
@@ -344,6 +394,13 @@ impl AppServer {
                         .collect::<Vec<_>>();
                     tools[0]["_meta"]["com.google.antigravity/ui"]["entrypoints"] =
                         json!(entrypoints);
+                    // A side panel tab beside Terminal and Browser, and a page in the sidebar.
+                    if self.bridge.as_ref().is_some_and(|b| b.host == CODEX_HOST) {
+                        tools[0]["title"] = json!("Seamdeck");
+                        tools[0]["icons"] = glyph_icons();
+                        tools[0]["_meta"]["openai/ui"] =
+                            json!({"entrypoints":[{"type":"thread"},{"type":"global"}]});
+                    }
                     if self.bridge.is_some() {
                         // Only the view calls this; `visibility` keeps it from the model.
                         tools.push(json!({"name":"seamdeck_rpc",
@@ -370,6 +427,7 @@ impl AppServer {
                 {
                     return Err((-32602, "app tools take only `cwd`".into()));
                 }
+                let thread = p["_meta"]["threadId"].as_str();
                 let launcher = if self.bridge.is_some() {
                     "seamdeck_open"
                 } else {
@@ -377,7 +435,7 @@ impl AppServer {
                 };
                 if n == launcher {
                     let known = if args["cwd"].is_string() {
-                        Some(self.resolve(&args).map_err(|e| (-32602, e))?)
+                        Some(self.resolve(&args, thread).map_err(|e| (-32602, e))?)
                     } else {
                         None
                     };
@@ -397,7 +455,7 @@ impl AppServer {
                 }
                 let reader = match n {
                     "seamdeck_map" | "seamdeck_context" => {
-                        let root = self.resolve(&args).map_err(|e| (-32602, e))?;
+                        let root = self.resolve(&args, thread).map_err(|e| (-32602, e))?;
                         seamdeck_core::scoped::Project::open(&root).map_err(|e| (-32602, e))?
                     }
                     _ => return Err((-32602, format!("unknown app tool {n}"))),
@@ -711,6 +769,68 @@ mod app_tests {
             )["result"]["contents"][0]["text"],
             "trusted-ui"
         );
+    }
+
+    #[test]
+    fn codex_gets_side_panel_entrypoints_and_each_thread_its_own_project() {
+        let (d, _) = fixture();
+        let root = d.path().canonicalize().unwrap();
+        let settings = seamdeck_core::rpc::Settings {
+            config_path: root.join("work.json"),
+            audit_path: Some(root.join("audit.jsonl")),
+        };
+        let mut s = AppServer::open_full(None, &root.join("ui.html"), "codex", settings).unwrap();
+        let codex = root.join("codex");
+        s.bridge.as_mut().unwrap().codex = Some(codex.clone());
+        let day = codex.join("sessions/2026/12/23");
+        std::fs::create_dir_all(&day).unwrap();
+        for thread in ["a", "b"] {
+            let cwd = root.join(thread);
+            std::fs::create_dir_all(&cwd).unwrap();
+            let meta = json!({"type":"session_meta","payload":{"cwd":cwd}});
+            std::fs::write(
+                day.join(format!("rollout-t-{thread}.jsonl")),
+                meta.to_string(),
+            )
+            .unwrap();
+        }
+        initialize(
+            &mut s,
+            json!({"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}),
+        );
+
+        let tools = request(&mut s, 2, "tools/list", json!({}));
+        let launcher = &tools["result"]["tools"][0];
+        assert_eq!(launcher["title"], "Seamdeck");
+        assert_eq!(launcher["icons"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            launcher["_meta"]["openai/ui"]["entrypoints"],
+            json!([{"type":"thread"},{"type":"global"}])
+        );
+
+        let project = |s: &mut AppServer, thread: &str| {
+            let reply = request(
+                s,
+                3,
+                "tools/call",
+                json!({"name":"seamdeck_rpc","arguments":{"method":"app.info"},"_meta":{"threadId":thread}}),
+            );
+            let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+            serde_json::from_str::<Value>(text).unwrap()["result"]["project"].clone()
+        };
+        assert_eq!(project(&mut s, "a"), json!(root.join("a")));
+        assert_eq!(project(&mut s, "b"), json!(root.join("b")));
+
+        let named = root.join("named");
+        std::fs::create_dir_all(named.join(".git")).unwrap();
+        request(
+            &mut s,
+            4,
+            "tools/call",
+            json!({"name":"seamdeck_open","arguments":{"cwd":named},"_meta":{"threadId":"a"}}),
+        );
+        assert_eq!(project(&mut s, "a"), json!(named));
+        assert_eq!(project(&mut s, "b"), json!(root.join("b")));
     }
 
     #[test]

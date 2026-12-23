@@ -1,6 +1,6 @@
 {
   "name": "seamdeck",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "description": "Work and Insight in Codex desktop, and agent context over MCP: the topic's decisions, open items and checks, recorded back into docs/insights/.",
   "author": {
     "name": "Luu Khoa Hoc",
@@ -23,7 +23,7 @@
   "interface": {
     "displayName": "seamdeck",
     "shortDescription": "Work and Insight in Codex desktop, plus agent context over MCP.",
-    "longDescription": "One plugin for what codex-work and codex-insights did. The MCP server (`seamdeck mcp`) gives the agent the current topic's brief, decisions in force, open items and checks, and records decisions and check verdicts back into docs/insights/ after validating them. The Work page and the Insight pane in Codex desktop come from `seamdeck serve --codex` (a user service). Needs the `seamdeck` binary on PATH.",
+    "longDescription": "One plugin for what codex-work and codex-insights did. The MCP server (`seamdeck mcp`) gives the agent the current topic's brief, decisions in force, open items and checks, and records decisions and check verdicts back into docs/insights/ after validating them. In ChatGPT desktop, Work and Insight open as a side panel tab beside Terminal, or as a page from the sidebar. The agent tools need the `seamdeck` binary on PATH.",
     "developerName": "Luu Khoa Hoc",
     "category": "Productivity",
     "capabilities": [

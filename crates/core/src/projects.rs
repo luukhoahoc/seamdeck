@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -19,6 +19,7 @@ use serde::Serialize;
 const MAX_ROWS: usize = 60;
 const MAX_CLAUDE_JSON: u64 = 32 << 20;
 const MAX_CODEX_TOML: u64 = 2 << 20;
+const MAX_CODEX_STATE: u64 = 32 << 20;
 const MAX_ANTIGRAVITY_DB: u64 = 128 << 20;
 const INSIGHTS: &str = "docs/insights";
 
@@ -233,8 +234,7 @@ fn claude_projects(home: &Path) -> Vec<PathBuf> {
 }
 
 fn codex_projects(home: &Path) -> Vec<PathBuf> {
-    let base = std::env::var_os("CODEX_HOME").map_or_else(|| home.join(".codex"), PathBuf::from);
-    let Some(bytes) = read_capped(&base.join("config.toml"), MAX_CODEX_TOML) else {
+    let Some(bytes) = read_capped(&codex_dir(home).join("config.toml"), MAX_CODEX_TOML) else {
         return vec![];
     };
     String::from_utf8_lossy(&bytes)
@@ -296,6 +296,78 @@ fn decode_uri_path(raw: &[u8]) -> Option<PathBuf> {
     (s.len() > 1).then(|| PathBuf::from(s))
 }
 
+/// Codex's own directory: `CODEX_HOME`, else `~/.codex`.
+pub fn codex_dir(home: &Path) -> PathBuf {
+    std::env::var_os("CODEX_HOME").map_or_else(|| home.join(".codex"), PathBuf::from)
+}
+
+/// The directory a Codex thread runs in: its repository root when it is inside one. Read from the
+/// `session_meta` line that opens the thread's rollout file. A thread has none before its first
+/// message.
+pub fn codex_thread_project(codex: &Path, thread: &str) -> Option<PathBuf> {
+    if thread.is_empty() {
+        return None;
+    }
+    let rollout = find_rollout(&codex.join("sessions"), &format!("-{thread}.jsonl"))?;
+    let mut line = String::new();
+    BufReader::new(fs::File::open(rollout).ok()?)
+        .read_line(&mut line)
+        .ok()?;
+    let meta: serde_json::Value = serde_json::from_str(&line).ok()?;
+    let cwd = PathBuf::from(meta["payload"]["cwd"].as_str()?);
+    if !cwd.is_absolute() || !cwd.is_dir() {
+        return None;
+    }
+    Some(repo_root(&cwd).unwrap_or(cwd))
+}
+
+/// Rollouts sit in `sessions/YYYY/MM/DD`; the newest folders are searched first.
+fn find_rollout(dir: &Path, suffix: &str) -> Option<PathBuf> {
+    let mut entries: Vec<fs::DirEntry> = fs::read_dir(dir).ok()?.flatten().collect();
+    entries.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
+    entries.into_iter().find_map(|e| {
+        if e.file_type().ok()?.is_dir() {
+            find_rollout(&e.path(), suffix)
+        } else {
+            e.file_name().to_str()?.ends_with(suffix).then(|| e.path())
+        }
+    })
+}
+
+/// The root of the project Codex desktop has selected: the first root that has insights, else the
+/// first root that exists (from `.codex-global-state.json`).
+pub fn codex_selected_project(codex: &Path) -> Option<PathBuf> {
+    let st: serde_json::Value = serde_json::from_slice(&read_capped(
+        &codex.join(".codex-global-state.json"),
+        MAX_CODEX_STATE,
+    )?)
+    .ok()?;
+    let projects = &st["local-projects"];
+    let mut keys: Vec<&String> = st
+        .as_object()?
+        .keys()
+        .filter(|k| k.starts_with("electron-owner-value:selected-project:"))
+        .collect();
+    keys.sort_by_key(|k| k.ends_with(":signed-out"));
+    for k in keys {
+        let Some(pid) = st[k.as_str()]["projectId"].as_str() else {
+            continue;
+        };
+        let roots: Vec<PathBuf> = projects[pid]["rootPaths"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str().map(PathBuf::from))
+            .filter(|r| r.is_dir())
+            .collect();
+        let with_insights = roots.iter().find(|r| r.join(INSIGHTS).is_dir());
+        if let Some(root) = with_insights.or_else(|| roots.first()) {
+            return Some(root.clone());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,6 +399,47 @@ mod tests {
         let home = d.path().canonicalize().unwrap().join("home");
         fs::create_dir_all(&home).unwrap();
         (d, home)
+    }
+
+    #[test]
+    fn a_thread_project_is_the_repository_of_its_rollout_cwd() {
+        let (_temp, home) = fixture();
+        let root = repo(&home, "app", &[]);
+        let sub = root.join("src");
+        let loose = home.join("loose");
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(&loose).unwrap();
+        let day = home.join("codex/sessions/2026/12/23");
+        fs::create_dir_all(&day).unwrap();
+        for (thread, cwd) in [("in-repo", &sub), ("no-repo", &loose)] {
+            let meta = serde_json::json!({"type":"session_meta","payload":{"cwd":cwd}});
+            fs::write(
+                day.join(format!("rollout-t-{thread}.jsonl")),
+                meta.to_string(),
+            )
+            .unwrap();
+        }
+        let codex = home.join("codex");
+        assert_eq!(codex_thread_project(&codex, "in-repo"), Some(root));
+        assert_eq!(codex_thread_project(&codex, "no-repo"), Some(loose));
+        assert_eq!(codex_thread_project(&codex, "unknown"), None);
+        assert_eq!(codex_thread_project(&codex, ""), None);
+    }
+
+    #[test]
+    fn the_selected_codex_project_prefers_a_root_with_insights() {
+        let (_temp, home) = fixture();
+        let (a, b) = (home.join("a"), home.join("b"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(b.join(INSIGHTS)).unwrap();
+        let st = serde_json::json!({
+            "electron-owner-value:selected-project:signed-out": {"projectId": "p"},
+            "local-projects": {"p": {"rootPaths": [a, home.join("gone"), b]}},
+        });
+        fs::write(home.join(".codex-global-state.json"), st.to_string()).unwrap();
+        assert_eq!(codex_selected_project(&home), Some(b.clone()));
+        fs::remove_dir_all(b.join("docs")).unwrap();
+        assert_eq!(codex_selected_project(&home), Some(a));
     }
 
     #[test]

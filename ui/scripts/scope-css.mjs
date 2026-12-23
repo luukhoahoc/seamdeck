@@ -1,4 +1,4 @@
-// Scope the stylesheet for a host page that is not ours (Codex): every rule applies only under
+// Scope the stylesheet for a host page that is not ours (Hermes): every rule applies only under
 // `.sd-scope`, the page-level rules (`:root`, `html`, `body`) land on `.sd-scope` itself, and the
 // narrow-screen rules follow the width of the surface, not of the window.
 

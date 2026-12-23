@@ -606,7 +606,7 @@ export const zh: Partial<Record<MessageKey, string>> = {
   "view.removeNamed": "移除 {name}",
   "view.needConn": "请先添加连接。",
   "hosts.via.omp": "进程内",
-  "hosts.via.codex": "CDP，seamdeck serve",
+  "hosts.via.codex": "插件，seamdeck mcp --full",
   "hosts.via.hermes": "插件",
   "hosts.via.antigravity": "插件，seamdeck mcp --full",
   "hosts.via.claude-desktop": "扩展 (.mcpb)，seamdeck mcp --full",

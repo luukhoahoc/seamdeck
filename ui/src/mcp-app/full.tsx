@@ -37,7 +37,7 @@ async function start(): Promise<void> {
   say("Connecting to Seamdeck…");
   // The view fills the host's frame, so the page does not measure its own height; it only asks an
   // inline host for a working one (`inlineHeight`).
-  const app = new McpApp({ name: "Seamdeck", version: "0.5.6" }, {}, { strict: true, autoResize: false });
+  const app = new McpApp({ name: "Seamdeck", version: "0.6.0" }, {}, { strict: true, autoResize: false });
   await app.connect();
   const call: McpAppBridge["callTool"] = (name, args) => app.callServerTool({ name, arguments: args });
   const info = await call("seamdeck_rpc", { method: "app.info", params: {} });
@@ -54,6 +54,14 @@ async function start(): Promise<void> {
     if (height) void app.sendSizeChanged({ height });
   };
   look();
+  const message = async (text: string, meta?: Record<string, unknown>) => {
+    const params = { role: "user" as const, content: [{ type: "text" as const, text }], ...(meta ? { _meta: meta } : {}) };
+    const r = await app.sendMessage(params);
+    if (r.isError) throw new Error("The host refused the message");
+  };
+  // ChatGPT can also put text in the chat box without sending it (`openai/message`).
+  const takes = app.getHostCapabilities();
+  const drafts = (takes?.experimental?.["openai/message"] as { draft?: unknown } | undefined)?.draft;
   app.onhostcontextchanged = () => {
     look();
     listeners.forEach((cb) => cb());
@@ -65,14 +73,8 @@ async function start(): Promise<void> {
         const r = await app.openLink({ url });
         if (r.isError) throw new Error("The host refused the link");
       },
-      ...(app.getHostCapabilities()?.message
-        ? {
-            sendMessage: async (text: string) => {
-              const r = await app.sendMessage({ role: "user", content: [{ type: "text", text }] });
-              if (r.isError) throw new Error("The host refused the message");
-            },
-          }
-        : {}),
+      ...(takes?.message ? { sendMessage: (text: string) => message(text) } : {}),
+      ...(drafts ? { draftMessage: (text: string) => message(text, { "openai/message": { send: false } }) } : {}),
       locale: () => app.getHostContext()?.locale,
       onLocale(cb) {
         listeners.add(cb);

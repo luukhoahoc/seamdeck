@@ -19,8 +19,5 @@ clap = { version = "4", features = ["derive"] }
 seamdeck-core = { path = "../core" }
 seamdeck-mcp = { path = "../mcp" }
 
-[target.'cfg(unix)'.dependencies]
-seamdeck-cdp = { path = "../cdp" }
-
 [dev-dependencies]
 tempfile = "3"

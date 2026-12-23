@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "seamdeck",
   "displayName": "Seamdeck",
-  "version": "0.5.6",
+  "version": "0.6.0",
   "logo": "assets/logo.svg",
   "description": "Work boards, merge requests and Insight for your repositories. Reads by default; changes only after you turn write on for Antigravity in Settings.",
   "suggestedPrompts": ["Open Seamdeck", "Show the repository map", "Show available insight topics"]

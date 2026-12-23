@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/cli", "crates/mcp", "crates/cdp"]
+members = ["crates/core", "crates/cli", "crates/mcp"]
 
 [workspace.package]
-version = "0.5.6"
+version = "0.6.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/LuuKhoaHoc/seamdeck"

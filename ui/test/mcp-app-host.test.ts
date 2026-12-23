@@ -40,6 +40,16 @@ describe("mcpAppHost", () => {
     expect(sendMessage).toHaveBeenCalledWith("the brief");
   });
 
+  it("puts text in the chat box without sending it when the host keeps drafts", async () => {
+    const sendMessage = vi.fn(async () => undefined);
+    const draftMessage = vi.fn(async () => undefined);
+    const host = mcpAppHost({ ...bridge(vi.fn()), sendMessage, draftMessage }, "codex", null);
+    expect(host.capabilities.composer).toBe("insert");
+    await host.addToChat?.("the brief");
+    expect(draftMessage).toHaveBeenCalledWith("the brief");
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
   it("turns a core error into the CoreError the UI switches on", async () => {
     const host = mcpAppHost(
       bridge(async () => ({ ...text({ error: { code: -32001, message: "write is off", data: { kind: "Permission" } } }), isError: true })),

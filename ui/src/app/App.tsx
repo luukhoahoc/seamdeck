@@ -96,8 +96,6 @@ function Shell() {
   const [folded, toggleSide] = useSideFolded();
   const [dialog, setDialog] = useState<EditTarget | null>(null);
   const appRef = useRef<HTMLDivElement>(null);
-  const [, repaint] = useState(0);
-  useEffect(() => host.onSurfaceChange?.(() => repaint((n) => n + 1)), [host]);
 
   const load = useCallback(async () => {
     setError(null);

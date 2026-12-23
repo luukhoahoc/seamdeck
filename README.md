@@ -170,8 +170,8 @@ These tools can update repository files. Invalid updates leave the file unchange
 | [Antigravity Desktop](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts/antigravity) | Plugin sidebar | Separate from Antigravity IDE. Tested on Linux. |
 | [Claude Desktop](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts/claude-desktop) | MCP App in chat or the side panel | Confirm the `.mcpb` install. Chat tested on Linux; the Code tab is not supported. |
 | [Claude Code](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts/claude-code) | MCP tools, `insight-files`, `seamdeck-ship`, `/seamdeck` | `/seamdeck` starts `seamdeck web` and opens the app in your browser; Claude Code has no webview. Covered by the plugin tests, not tried in a live session. |
-| Codex | Plugin app (MCP App), desktop launcher and panel | The plugin app needs no DevTools flag. Install it from `seamdeck-codex-<os>.zip`: unpack it, then run `codex plugin marketplace add <dir>` and `codex plugin add seamdeck@seamdeck`. The launcher and panel are injected through a DevTools port: on macOS, start Codex with `--remote-debugging-port=9230` yourself. |
-| Hermes Desktop | Sidebar or `/seamdeck` | The plugin shares the local service with Codex. Both panels have been tested on Linux. |
+| Codex | Side panel tab and sidebar page (MCP App) | The installer adds the plugin. By hand, unpack `seamdeck-codex-<os>.zip`, then run `codex plugin marketplace add <dir>` and `codex plugin add seamdeck@seamdeck`. |
+| Hermes Desktop | Sidebar or `/seamdeck` | The plugin uses the local service. Tested on Linux. |
 | Browser | `seamdeck web --ui ui/dist` | Build the UI below first. The server binds to loopback and uses a one-run token. |
 | T3 Code, DeepSeek Harness | Read-only Insight view | Local packages; not verified in live sessions. |
 

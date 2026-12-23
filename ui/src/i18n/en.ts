@@ -641,7 +641,7 @@ export const en = {
   "view.removeNamed": "Remove {name}",
   "view.needConn": "Add a connection first.",
   "hosts.via.omp": "in-process",
-  "hosts.via.codex": "CDP, seamdeck serve",
+  "hosts.via.codex": "plugin, seamdeck mcp --full",
   "hosts.via.hermes": "plugin",
   "hosts.via.antigravity": "plugin, seamdeck mcp --full",
   "hosts.via.claude-desktop": "extension (.mcpb), seamdeck mcp --full",

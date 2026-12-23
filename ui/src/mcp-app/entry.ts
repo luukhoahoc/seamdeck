@@ -2,7 +2,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { firstText, McpHostPort } from "./host";
 import "./style.css";
 
-const app = new App({ name: "Seamdeck Insight", version: "0.5.6" }, {}, { strict: true });
+const app = new App({ name: "Seamdeck Insight", version: "0.6.0" }, {}, { strict: true });
 const port = new McpHostPort(async (name) => firstText(await app.callServerTool({ name, arguments: {} })));
 function getMount(): HTMLElement {
   const node = document.querySelector<HTMLElement>("#app");

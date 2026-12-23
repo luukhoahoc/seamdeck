@@ -473,9 +473,8 @@
 .sd-key-n { flex: none; }
 /* Settings: tags in the UI font (mono reads like code next to Vietnamese). */
 .sd-settings .sd-tag { font-family: inherit; }
-/* Image viewer below a host's draggable title bar, which would eat clicks on our toolbar. */
+/* A desktop host's draggable title bar would eat clicks on the image viewer's toolbar. */
 .sd-imgview, .sd-imgview * { -webkit-app-region: no-drag; app-region: no-drag; }
-.sd-imgview.sd-imgview-chrome { top: var(--sd-chrome-top, 46px); height: calc(100vh - var(--sd-chrome-top, 46px)); }
 .sd-imgview-bar { min-height: 56px; gap: 10px; padding: 8px 14px; }
 .sd-imgview-bar .sd-seg button { height: 32px; width: 34px; }
 .sd-imgview-group .sd-btn-icon { width: 32px; height: 32px; }
@@ -507,9 +506,7 @@
 .sd-imgview-col { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 100%; justify-content: center; width: max-content; min-width: 100%; }
 .sd-imgview-bar { position: sticky; bottom: 12px; z-index: 2; min-height: 0; max-width: calc(100vw - 48px); padding: 6px 8px; border: 1px solid var(--sd-border-strong); border-radius: 12px; background: var(--sd-panel); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); justify-content: center; }
 .sd-imgview-title { max-width: min(640px, calc(100vw - 48px)); font-weight: 500; font-size: 12px; color: var(--sd-muted); text-align: center; }
-.sd-imgview-fit .sd-imgview-paper img { max-width: calc(100vw - 48px); max-height: calc(100vh - var(--sd-chrome-top, 0px) - 150px); }
-.sd-imgview:not(.sd-imgview-chrome) .sd-imgview-fit .sd-imgview-paper img { max-height: calc(100vh - 150px); }
-.sd-imgview.sd-imgview-chrome { --sd-chrome-top: 46px; }
+.sd-imgview-fit .sd-imgview-paper img { max-width: calc(100vw - 48px); max-height: calc(100vh - 150px); }
 .sd-imgview { background: rgba(8, 9, 11, 0.94); }
 .sd-imgview-bar > .sd-btn-icon:last-child { margin-left: 6px; }
 .sd-imgview-zoom { border: 0; }

@@ -22,7 +22,6 @@ YES=0
 VERSION=latest
 PREFIX="${HOME}/.local"
 DRY=0
-CODEX_PORT=9230
 
 die() { printf 'seamdeck install: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
@@ -164,15 +163,14 @@ unpack_zip() { # unpack_zip NAME DEST  (one top folder is unwrapped; files at th
   if have unzip; then unzip -q "$WORK/$1" -d "$2.new"
   elif have python3; then python3 -m zipfile -e "$WORK/$1" "$2.new"
   else die "unzip or python3 is required"; fi
-  top=$(ls "$2.new" | head -n 1); src="$2.new"
-  [ "$(ls "$2.new" | wc -l | tr -d ' ')" = 1 ] && [ -d "$2.new/$top" ] && src="$2.new/$top"
+  top=$(ls -A "$2.new" | head -n 1); src="$2.new"
+  [ "$(ls -A "$2.new" | wc -l | tr -d ' ')" = 1 ] && [ -d "$2.new/$top" ] && src="$2.new/$top"
   chmod +x "$src/bin/seamdeck" "$src/seamdeck" 2>/dev/null || true
   rm -rf "$2"; mv "$src" "$2"; rm -rf "$2.new"
 }
 
 NEED_SERVICE=0
 if wants hermes; then NEED_SERVICE=1; fi
-if wants codex && codex_desktop; then NEED_SERVICE=1; fi
 if wants openchamber; then NEED_SERVICE=1; fi
 
 if [ "$DRY" = 1 ]; then
@@ -181,7 +179,7 @@ if [ "$DRY" = 1 ]; then
   say "  version  : $VERSION"
   say "  binary   : $SD"
   say "  hosts    : ${HOSTS:-none}   (found: ${FOUND:-none})"
-  [ "$NEED_SERVICE" = 1 ] && say "  service  : seamdeck serve as a user service (Codex desktop, Hermes and OpenChamber talk to it)"
+  [ "$NEED_SERVICE" = 1 ] && say "  service  : seamdeck serve as a user service (Hermes and OpenChamber talk to it)"
   exit 0
 fi
 
@@ -201,7 +199,7 @@ ok() { say "ready       $1"; }
 todo() { say "ONE CLICK   $1"; }
 bad() { say "NOT wired   $1"; FAILED=1; }
 
-# --- the shared service (Codex desktop, Hermes and OpenChamber talk to it) ------------------------------
+# --- the shared service (Hermes and OpenChamber talk to it) ---------------------------------------------
 SERVICE_NOTE=""
 install_service() { # install_service ARGS...
   SERVE_ARGS="$*"
@@ -252,6 +250,19 @@ PLIST
       || { SERVICE_NOTE="wrote $plist but could not start it; run: launchctl bootstrap gui/$(id -u) $plist"; return 1; }
     SERVICE_NOTE="started com.seamdeck.serve (launchd agent)"
   fi
+}
+
+# Seamdeck before 0.6 injected its panel into Codex desktop through a DevTools port: drop its bundle
+# and the port flag this installer added, and restart the service that was injecting it.
+remove_injected_panel() {
+  rm -rf "$DATA_DIR/codex"
+  flags="$CONFIG_DIR/codex-flags.conf"
+  if grep -qs "^# seamdeck: DevTools port" "$flags"; then
+    sed '/^# seamdeck: DevTools port/{N;d;}' "$flags" >"$WORK/codex-flags.conf"
+    cat "$WORK/codex-flags.conf" >"$flags"
+  fi
+  if [ "$KERNEL" = linux ]; then systemctl --user try-restart seamdeck.service >/dev/null 2>&1 || true
+  else launchctl kickstart -k "gui/$(id -u)/com.seamdeck.serve" >/dev/null 2>&1 || true; fi
 }
 
 # --- hosts ---------------------------------------------------------------------------------
@@ -342,23 +353,17 @@ if wants codex; then
     else bad "codex cli: $(tail -n 1 "$WORK/cx.log")"; fi
   fi
   if codex_desktop; then
-    get seamdeck-codex-ui.tar.gz
-    rm -rf "$DATA_DIR/codex"; mkdir -p "$DATA_DIR/codex"
-    tar -xzf "$WORK/seamdeck-codex-ui.tar.gz" -C "$DATA_DIR/codex"
-    flags_note=""
-    if [ "$KERNEL" = linux ]; then
-      flags="$CONFIG_DIR/codex-flags.conf"
-      if grep -q "codex-flags.conf" "$(command -v codex-desktop)" 2>/dev/null; then
-        if ! grep -qs "remote-debugging-port" "$flags"; then
-          mkdir -p "$CONFIG_DIR"; printf '%s\n' "# seamdeck: DevTools port the Seamdeck panel is injected through" "--remote-debugging-port=$CODEX_PORT" >>"$flags"
-        fi
-      else flags_note="start Codex with --remote-debugging-port=$CODEX_PORT"; fi
-    else flags_note="start Codex with: open -a Codex --args --remote-debugging-port=$CODEX_PORT"; fi
-    if install_service --codex --codex-ui "$DATA_DIR/codex" --codex-port "$CODEX_PORT"; then
-      if [ -n "$flags_note" ]; then todo "Codex desktop: $flags_note, then Seamdeck appears in the app"
-      else ok "Codex desktop: restart Codex, Seamdeck appears in the app"; fi
-    else bad "codex desktop: $SERVICE_NOTE"; fi
-    NEED_SERVICE=0
+    get "seamdeck-codex-$OS.zip"
+    MP="$DATA_DIR/codex-plugin"
+    unpack_zip "seamdeck-codex-$OS.zip" "$MP"
+    chmod +x "$MP/seamdeck/bin/seamdeck"
+    if have codex; then
+      codex plugin marketplace remove seamdeck >/dev/null 2>&1 || true
+      if codex plugin marketplace add "$MP" >"$WORK/cxp.log" 2>&1 && codex plugin add seamdeck@seamdeck >>"$WORK/cxp.log" 2>&1; then
+        remove_injected_panel
+        ok "Codex desktop: restart it, then open Seamdeck from the side panel, or under More in the sidebar"
+      else bad "codex desktop: $(tail -n 1 "$WORK/cxp.log")"; fi
+    else todo "Codex desktop: install the codex command, then run: codex plugin marketplace add $MP && codex plugin add seamdeck@seamdeck"; fi
   fi
 fi
 

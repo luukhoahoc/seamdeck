@@ -25,7 +25,7 @@ else
 fi
 (cd "$ROOT/ui" && node scripts/build.mjs && node scripts/build-mcp-app.mjs)
 BIN="${SEAMDECK_BIN:-$ROOT/target/release/seamdeck}"; HTML="$ROOT/ui/dist/mcp-app/insight.html"; APP_HTML="$ROOT/ui/dist/mcp-app/seamdeck.html"
-[[ -x "$BIN" && -s "$HTML" && -s "$APP_HTML" && -s "$ROOT/ui/dist/codex/host.js" && -s "$ROOT/ui/dist/hermes/seamdeck/desktop/plugin.js" ]] || { echo 'CLI or MCP App HTML missing; build failed' >&2; exit 1; }
+[[ -x "$BIN" && -s "$HTML" && -s "$APP_HTML" && -s "$ROOT/ui/dist/hermes/seamdeck/desktop/plugin.js" ]] || { echo 'CLI or MCP App HTML missing; build failed' >&2; exit 1; }
 mkdir -m 0700 "$OUT"
 mkdir -p "$OUT/antigravity/bin" "$OUT/antigravity/assets" "$OUT/t3code" "$OUT/claude-desktop/server" "$OUT/claude-code"
 install -m 0755 "$BIN" "$OUT/antigravity/bin/seamdeck"
@@ -35,8 +35,7 @@ install -m 0755 "$BIN" "$OUT/t3code/seamdeck"
 install -m 0644 "$HTML" "$OUT/t3code/insight.html"
 install -m 0755 "$BIN" "$OUT/claude-desktop/server/seamdeck"
 install -m 0644 "$APP_HTML" "$OUT/claude-desktop/server/app.html"
-mkdir -p "$OUT/codex-ui" "$OUT/hermes"
-cp "$ROOT"/ui/dist/codex/{host.js,seamdeck.js,seamdeck.css,mermaid.js} "$OUT/codex-ui/"
+mkdir -p "$OUT/hermes"
 cp -R "$ROOT/ui/dist/hermes/seamdeck" "$OUT/hermes/seamdeck"
 install -m 0755 "$BIN" "$OUT/claude-code/seamdeck"
 install -m 0644 "$APP_HTML" "$OUT/claude-code/app.html"
@@ -71,7 +70,8 @@ const launcher = [
   'f="$HOME/.config/seamdeck/secrets.env"; if [ -f "$f" ] && [ -O "$f" ] && [ "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" = 600 ]; then set -a; . "$f"; set +a; fi;',
   'exec "$(pwd -P)/bin/seamdeck" mcp --app-html "$(pwd -P)/assets/app.html" --full --host codex --assume-ui',
 ].join(' ');
-config.mcpServers.workspace = { command: 'sh', args: ['-c', launcher, 'seamdeck'], cwd: '${PLUGIN_ROOT}' };
+// Codex starts a server with a short list of variables; the app server also needs CODEX_HOME.
+config.mcpServers.workspace = { command: 'sh', args: ['-c', launcher, 'seamdeck'], cwd: '.', env_vars: ['CODEX_HOME'] };
 fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n');
 NODE
 # Isolate npm's cache and rc files; keep HOME so version managers (mise shims) still find their config.

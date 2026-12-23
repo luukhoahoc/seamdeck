@@ -640,7 +640,7 @@ export const vi: Partial<Record<MessageKey, string>> = {
   "view.removeNamed": "Xoá {name}",
   "view.needConn": "Thêm kết nối trước đã.",
   "hosts.via.omp": "chạy trong app",
-  "hosts.via.codex": "CDP, seamdeck serve",
+  "hosts.via.codex": "plugin, seamdeck mcp --full",
   "hosts.via.hermes": "plugin",
   "hosts.via.antigravity": "plugin, seamdeck mcp --full",
   "hosts.via.claude-desktop": "extension (.mcpb), seamdeck mcp --full",

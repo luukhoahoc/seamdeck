@@ -8,6 +8,8 @@ export interface McpAppBridge {
   openLink(url: string): Promise<void>;
   /** Send text as the user's next chat message (`ui/message`). Only a host that accepts messages has it. */
   sendMessage?(text: string): Promise<void>;
+  /** Put text in the chat box without sending it. Only a host that keeps drafts has it. */
+  draftMessage?(text: string): Promise<void>;
   /** The embedding app's language tag, if it said one. */
   locale(): string | undefined;
   /** A host whose language can change under the page calls back on every change. */
@@ -30,7 +32,8 @@ interface Reply {
  * core as, so the write switches the user sets in Settings are the ones that apply here.
  */
 export function mcpAppHost(bridge: McpAppBridge, id: string, project: string | null, pollMs = PROJECT_POLL_MS): HostPort {
-  const { sendMessage } = bridge;
+  const { sendMessage, draftMessage } = bridge;
+  const addToChat = draftMessage ?? sendMessage;
   let current = project;
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -51,10 +54,10 @@ export function mcpAppHost(bridge: McpAppBridge, id: string, project: string | n
   };
   const host: HostPort = {
     id,
-    // The page is the only surface. It cannot put text in a chat box: `ui/message` sends it, so
-    // the UI asks first (BR-X04).
-    capabilities: { surfaces: ["page"], composer: sendMessage ? "send" : "none", projectPicker: true },
-    ...(sendMessage ? { addToChat: (text: string) => sendMessage.call(bridge, text) } : {}),
+    // The page is the only surface. A plain `ui/message` sends the text, so without drafts the UI
+    // asks first (BR-X04).
+    capabilities: { surfaces: ["page"], composer: draftMessage ? "insert" : sendMessage ? "send" : "none", projectPicker: true },
+    ...(addToChat ? { addToChat: (text: string) => addToChat.call(bridge, text) } : {}),
     async invoke<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
       const result = await bridge.callTool("seamdeck_rpc", { method, params }).catch((e: unknown) => {
         throw new CoreError(-32000, "Bridge", e instanceof Error ? e.message : "Seamdeck is unavailable");
