@@ -1,7 +1,7 @@
 import type { ApprovalGate } from "@schema/ApprovalGate";
 import type { Insight } from "@schema/Insight";
 import { Check, ExternalLink, MessageSquarePlus, UserCheck } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useHost } from "../host/context";
 import { INTL, useT } from "../i18n";
 import type { MessageKey } from "../i18n/en";
@@ -42,6 +42,9 @@ export function FlowStrip(props: { api: InsightApi; project: string; topic: Topi
   const [flow, setFlow] = useState<FlowState | { error: string } | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
   const [busy, setBusy] = useState(false);
+  const [again, setAgain] = useState(0);
+  /** Only the newest answer counts: a slow older read must not undo what an approval just showed. */
+  const newest = useRef(0);
 
   const load = async (): Promise<FlowState | null> => {
     const g = await api.gate({ topic: topic.dir });
@@ -49,18 +52,32 @@ export function FlowStrip(props: { api: InsightApi; project: string; topic: Topi
   };
   useEffect(() => {
     if (!used) return;
-    let alive = true;
-    load().then(
-      (f) => alive && setFlow(f),
-      (e: Error) => alive && setFlow({ error: e?.message ?? String(e) }),
-    );
-    return () => {
-      alive = false;
+    const n = ++newest.current;
+    const show = (f: FlowState | { error: string } | null) => {
+      if (n === newest.current) setFlow(f);
     };
-  }, [api, topic.dir, used, props.stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+    load().then(show, (e: Error) => show({ error: e?.message ?? String(e) }));
+    return () => {
+      newest.current++;
+    };
+  }, [api, topic.dir, used, props.stamp, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A commit moves the flow without touching the topic file, so look again when the person returns.
+  useEffect(() => {
+    const look = () => setAgain((x) => x + 1);
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, []);
 
   if (!used || !flow) return null;
-  if ("error" in flow) return <p className="sd-muted sd-flow-note">{t("flow.unavailable", { message: flow.error })}</p>;
+  if ("error" in flow)
+    return (
+      <p className="sd-muted sd-flow-note">
+        {t("flow.unavailable", { message: flow.error })}{" "}
+        <button type="button" className="sd-linkbtn" onClick={() => setAgain((x) => x + 1)}>
+          {t("common.retry")}
+        </button>
+      </p>
+    );
 
   const fail = (e: unknown) => notify(e instanceof Error ? e.message : String(e), "error");
   // The state first, then the topic: when an agent writes in between, the older subject no longer
@@ -68,6 +85,7 @@ export function FlowStrip(props: { api: InsightApi; project: string; topic: Topi
   const review = async () => {
     setBusy(true);
     try {
+      newest.current++;
       const f = await load();
       const fresh = (await api.read()).topics.find((x) => x.dir === topic.dir);
       setFlow(f);
@@ -81,12 +99,14 @@ export function FlowStrip(props: { api: InsightApi; project: string; topic: Topi
   const approve = async (a: Asked) => {
     setBusy(true);
     try {
-      setFlow((await api.approve(ins.topic, a.gate, a.subject)).flow);
+      const { flow: next } = await api.approve(ins.topic, a.gate, a.subject);
+      newest.current++;
+      setFlow(next);
       notify(t("flow.approved"));
       props.onChanged?.();
     } catch (e) {
       fail(e);
-      load().then(setFlow, () => undefined);
+      setAgain((x) => x + 1);
     } finally {
       setAsked(null);
       setBusy(false);

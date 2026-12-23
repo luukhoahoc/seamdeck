@@ -480,6 +480,98 @@ describe("Project flow strip", () => {
     expect([...document.querySelectorAll(".sd-btn-primary")].map((x) => x.textContent)).toEqual(["Give to the agent"]);
   });
 
+  const FINAL = { gate: "final", subject: "abcdef1234567" };
+  /** Answer one method differently; everything else still goes to the core above. */
+  function when(core: ReturnType<typeof flowCore>, method: string, answer: (p: Record<string, unknown>) => unknown) {
+    const base = core.host.invoke;
+    core.host.invoke = async <T,>(m: string, p: Record<string, unknown> = {}): Promise<T> =>
+      m === method ? ((await answer(p)) as T) : base<T>(m, p);
+  }
+  const openDialog = async () => {
+    fireEvent.click(within(await strip()).getByRole("button", { name: "Review and approve" }));
+    return within(await screen.findByRole("dialog", { name: "Approve this result?" }));
+  };
+
+  it("a refused approval says why once, closes, and can be tried again", async () => {
+    const core = flowCore(at("approve_final", "human", FINAL));
+    const sent: unknown[] = [];
+    when(core, "insight.approve", (p) => {
+      sent.push(p.subject);
+      if (sent.length === 1) throw new Error("the topic changed after it was shown");
+      return { flow: at("done", "nobody") };
+    });
+    renderApp(core.host, "#/insight?topic=login-rate-limit");
+    fireEvent.click((await openDialog()).getByRole("button", { name: "Approve" }));
+    expect(await screen.findAllByText(/changed after it was shown/)).toHaveLength(1);
+    expect(screen.queryByRole("dialog", { name: "Approve this result?" })).toBeNull();
+    fireEvent.click((await openDialog()).getByRole("button", { name: "Approve" }));
+    await waitFor(async () => expect(within(await strip()).getByRole("status").textContent).toBe("Every step is done."));
+    expect(sent).toEqual([FINAL.subject, FINAL.subject]);
+  });
+
+  it("sends the subject that was shown, once, even when the state moves under the dialog", async () => {
+    const core = flowCore(at("approve_final", "human", FINAL));
+    const sent: unknown[] = [];
+    let finish: (x: unknown) => void = () => undefined;
+    when(core, "insight.approve", (p) => {
+      sent.push(p.subject);
+      return new Promise((r) => (finish = r));
+    });
+    renderApp(core.host, "#/insight?topic=login-rate-limit");
+    const dialog = await openDialog();
+    when(core, "insight.gate", () => ({ topic: "RL", flow: at("approve_final", "human", { ...FINAL, subject: "fffffff7654321" }) }));
+    fireEvent.focus(window);
+    const yes = dialog.getByRole("button", { name: "Approve" });
+    fireEvent.click(yes);
+    fireEvent.click(yes);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    finish({ flow: at("done", "nobody") });
+    await waitFor(async () => expect(within(await strip()).getByRole("status").textContent).toBe("Every step is done."));
+    expect(sent).toEqual([FINAL.subject]);
+  });
+
+  it("an unreadable flow leaves the page usable and can be tried again", async () => {
+    const core = flowCore(at("verify", "agent"));
+    let down = true;
+    when(core, "insight.gate", () => {
+      if (down) throw new Error("unknown method");
+      return { topic: "RL", flow: at("verify", "agent") };
+    });
+    renderApp(core.host, "#/insight?topic=login-rate-limit");
+    expect(await screen.findByText(/could not be read here: unknown method/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Checks/ })).toBeTruthy();
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(within(await strip()).getByRole("status").textContent).toBe("The agent has checks to verify.");
+  });
+
+  it("looks again when the person returns, and a slow older answer never wins", async () => {
+    const core = flowCore(at("verify", "agent"));
+    renderApp(core.host, "#/insight?topic=login-rate-limit");
+    await strip();
+    let slow: (x: unknown) => void = () => undefined;
+    when(core, "insight.gate", () => new Promise((r) => (slow = r)));
+    fireEvent.focus(window);
+    const first = slow;
+    when(core, "insight.gate", () => ({ topic: "RL", flow: at("review", "other_agent") }));
+    fireEvent.focus(window);
+    await waitFor(async () => expect(within(await strip()).getByRole("status").textContent).toContain("did not build it"));
+    first({ topic: "RL", flow: at("build", "agent") });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(within(await strip()).getByRole("status").textContent).toContain("did not build it");
+  });
+
+  it("when core cannot write the prompt, the person sees why and the chat stays empty", async () => {
+    const core = flowCore(at("verify", "agent"));
+    when(core, "insight.flowPrompt", () => {
+      throw new Error("no readable topic RL");
+    });
+    renderApp(core.host, "#/insight?topic=login-rate-limit");
+    fireEvent.click(within(await strip()).getByRole("button", { name: "Give to the agent" }));
+    expect(await screen.findAllByText("no readable topic RL")).toHaveLength(1);
+    expect(core.chat).toEqual([]);
+  });
+
   it("a topic without a flow shows no strip and asks the gate nothing", async () => {
     const core = fakeCore({ composer: true });
     renderApp(core.host, "#/insight?topic=login-rate-limit");

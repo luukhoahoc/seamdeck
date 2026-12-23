@@ -194,6 +194,14 @@ fn a_topic_goes_through_the_whole_flow_and_a_commit_reopens_the_review() {
     git(&root, &["commit", "-qam", "back to the reviewed code"]);
     let back = gate(&root, "full").1;
     assert!(!stale.iter().any(|r| back.contains(r)), "{back:?}");
+    // A squash of the same code keeps the review; a new covered file reopens it.
+    git(&root, &["reset", "-q", "--soft", "main"]);
+    git(&root, &["commit", "-qm", "squashed"]);
+    let squashed = gate(&root, "full").1;
+    assert!(!stale.iter().any(|r| squashed.contains(r)), "{squashed:?}");
+    fs::write(root.join("src/new.rs"), "fn n() {}\n").unwrap();
+    let added = gate(&root, "full").1;
+    assert!(stale.iter().all(|r| added.contains(r)), "{added:?}");
 }
 
 /// AC-9: the page approves exactly what it showed, and nothing is written when that changed.
