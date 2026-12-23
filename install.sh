@@ -207,7 +207,8 @@ install_service() { # install_service ARGS...
     have systemctl || { SERVICE_NOTE="no systemd: start it yourself with: $SD serve $SERVE_ARGS"; return 1; }
     unit="$CONFIG_DIR/systemd/user/seamdeck.service"
     if [ -f "$unit" ]; then
-      systemctl --user restart seamdeck.service >/dev/null 2>&1 || true
+      systemctl --user restart seamdeck.service >/dev/null 2>&1 \
+        || { SERVICE_NOTE="kept your existing $unit but could not restart it; run: systemctl --user restart seamdeck.service"; return 1; }
       SERVICE_NOTE="kept your existing $unit (restarted it to load the new binary)"
       return 0
     fi
