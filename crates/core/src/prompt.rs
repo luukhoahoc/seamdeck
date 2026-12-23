@@ -1,9 +1,14 @@
-//! The ship prompt (spec 06 §2.2, P2j): what a host puts in the agent's composer when the user
-//! presses "Ship with agent" on an issue. One template for every host, so Codex, Hermes, omp and
-//! the MCP `prompts/get` all say the same thing. Never sent by seamdeck (BR-X04).
+//! Every prompt seamdeck hands to an agent (spec 06 §2.2, P2j): "Ship with agent" on an issue, the
+//! current step of a topic's flow, and the smaller asks on a topic page. One template for every
+//! host, so Codex, Hermes, omp and the MCP `prompts/get` all say the same thing. Never sent by
+//! seamdeck (BR-X04).
 
 use std::path::Path;
 
+use serde_json::Value;
+
+use crate::context::Selector;
+use crate::flow;
 use crate::gate::Mode;
 use crate::insight;
 use crate::language::{self, Language};
@@ -76,14 +81,13 @@ pub fn ship(project: &Path, input: &ShipInput) -> Result<(String, Option<String>
         (Some(t), _) => format!(
             "1. Call `seamdeck_context` with topic \"{t}\" (cwd \"{cwd}\"). Read the brief, the decisions in force, the open items and the checks before you touch code."
         ),
-        (None, 0) => format!(
-            "1. There is no topic for {reference} in docs/insights/ yet. Create docs/insights/<topic>/insight.json from the issue (skill `insight-files`): brief, one check per acceptance criterion with `covers`, refs [\"{reference}\"]. Run `seamdeck validate` until it exits 0."
-        ),
+        (None, 0) => String::new(),
         (None, n) => format!(
             "1. {n} topics name {reference}: {}. Ask me which one, then call `seamdeck_context` with it.",
             topics.join(", ")
         ),
     };
+    let new_topic = topics.is_empty();
     let topic_arg = topic.as_deref().unwrap_or("<topic>");
     // A topic already written in one language stays in it.
     let written = found["topics"]
@@ -96,6 +100,24 @@ pub fn ship(project: &Path, input: &ShipInput) -> Result<(String, Option<String>
         language::language_line(written.or(input.language)),
         language::WRITING_RULES
     );
+    let flow = match &topic {
+        Some(t) => topic_flow(project, t)?,
+        None => Value::Null,
+    };
+    if let Some(t) = topic.as_deref().filter(|_| flow.is_object()) {
+        let body = step_text(t, &flow, &project.display().to_string());
+        return Ok((
+            format!("{head}\n\n{branch}\n\n{body}\n\n{NO_SIDE_EFFECTS}\n\n{writing}"),
+            topic,
+        ));
+    }
+    if new_topic {
+        let body = start_text(reference, &cwd.to_string());
+        return Ok((
+            format!("{head}\n\n{branch}\n\n{body}\n\n{NO_SIDE_EFFECTS}\n\n{writing}"),
+            None,
+        ));
+    }
     Ok((
         format!(
             "{head}
@@ -109,10 +131,245 @@ pub fn ship(project: &Path, input: &ShipInput) -> Result<(String, Option<String>
 5. Run `seamdeck_gate` (mode {mode}, ref \"{reference}\"), or `seamdeck gate --ref {reference} --mode {mode}`. Fix every violation and run it again until `ok` is true. Do not say you are done before that.
 6. For the MR description: name {reference}, and paste the table from `seamdeck export --topic {topic_arg} --format mr`.
 
-Do not push, merge, or post anything to the tracker unless I ask.
+{NO_SIDE_EFFECTS}
 
 {writing}"
         ),
         topic,
+    ))
+}
+
+const NO_SIDE_EFFECTS: &str = "Do not push, merge, or post anything to the tracker unless I ask.";
+
+const EVIDENCE: &str = "Record each verdict with `seamdeck_record_check`: an http(s) evidence link and the commit you checked. A file path is not evidence. When you have no link to give, leave the check not_verified and tell me what is missing.";
+
+/// An issue with no topic yet: size the work before writing anything.
+fn start_text(reference: &str, cwd: &str) -> String {
+    format!(
+        "There is no topic for {reference} in docs/insights/ yet. Read the issue and the code it touches (cwd \"{cwd}\"), then pick a level and tell me which one and why, in one line:
+
+- Quick: small, clear and easy to undo. Do not create a topic. Do the work, prove it, and report what you ran and what it printed.
+- Standard: several parts, or anything that touches permissions, sign-in, money or stored data, however small.
+- Full: a new direction, several modules, or a part that may not work.
+
+For Standard or Full, write the spec only, no code yet:
+1. Create docs/insights/<topic>/insight.json (skill `insight-files`): the brief, one check per requirement with how it is judged and `covers`, refs [\"{reference}\"]. Run `seamdeck validate` until it exits 0.
+2. Record the level with `seamdeck_record_flow` (action level, with the reason).
+3. Record what only a person can answer with `seamdeck_record_open_item`, and ask me.
+4. When nothing is open, show me the brief and the checks and ask me to approve the direction. Stop there."
+    )
+}
+
+/// What to do at one step. Only that step: the next prompt comes from the next state.
+fn step_work(step: &str, topic: &str, subject: &str) -> String {
+    let approve = |what: &str, gate: &str| {
+        format!(
+            "This step is mine, not yours. Show me {what}, short enough to read in a minute, and ask for a yes or no. If I say yes, record my exact words with `seamdeck_record_flow` (action approve, gate {gate}, quote, subject \"{subject}\"). The quote is stored in the repository, so leave out anything private. If I ask for a change, make it and ask again. Never approve for me."
+        )
+    };
+    match step {
+        "spec" => "Finish the spec. No code yet. Every requirement needs one check that can pass or fail, with how it is judged. Ask me what only a person can answer, and record the answers.".into(),
+        "approve_direction" => approve("the level, the goal, what is out of scope and the checks", "direction"),
+        "plan" => "Write the plan. No code yet. Read the code first and reuse what is there. Record it with `seamdeck_record_flow` (action plan): the approach, the choices that are costly to change, tasks that together cover every check except qc ones, and in `riskiest` the checks that prove the part most likely to fail.".into(),
+        "approve_plan" => approve("the approach, the choices that are costly to change, the riskiest part and the tasks", "plan"),
+        "proof" => format!("Build only the riskiest part, so we learn early whether the plan holds. Leave the other tasks alone. {EVIDENCE} If it does not work, stop and tell me what you learned."),
+        "approve_proof" => approve("the riskiest part working, with how to see it and what you learned", "proof"),
+        "build" => "Build what the brief and the checks ask, nothing more. Follow the plan when there is one. Changing the brief or the meaning of a check needs my approval again, so ask before you do it.".into(),
+        "verify" => format!("Verify the checks below the way each `how` says: the UI in a browser, the API over HTTP, a test. Reading the code is not a pass. {EVIDENCE}"),
+        "review" => format!(
+            "Review this work as someone who did not build it. If you recorded any check on \"{topic}\" in this session, stop and ask me to open a new session. Read the brief, the checks and the diff, run what you need, and look for what the checks miss. Do not fix anything. Record the result with `seamdeck_record_flow` (action review): pass, or changes with each finding naming the file and what goes wrong, plus the commit you reviewed and at least one http(s) evidence link."
+        ),
+        "approve_final" => approve("what changed, the check table (`seamdeck export --format mr`), the review result and what is still open", "final"),
+        "release" => "Record where the result was delivered with `seamdeck_record_flow` (action release): a link or a commit. Ask me before you publish, deploy or merge anything.".into(),
+        _ => "Every step is done. Tell me the result and what is still open. Change nothing.".into(),
+    }
+}
+
+fn topic_flow(project: &Path, topic: &str) -> Result<Value, WorkError> {
+    let has_flow = insight::read(project)?["topics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|t| t["insight"]["topic"] == topic && t["insight"]["delivery"].is_object());
+    if !has_flow {
+        return Ok(Value::Null);
+    }
+    let selector = Selector {
+        topic: Some(topic.to_owned()),
+        ..Selector::default()
+    };
+    flow::state(project, selector)
+}
+
+fn step_text(topic: &str, flow: &Value, cwd: &str) -> String {
+    let text = |k: &str| flow[k].as_str().unwrap_or("");
+    let step = text("step");
+    let mut out = format!(
+        "Topic \"{topic}\" follows the {} flow and is at the step `{step}`. Call `seamdeck_context` with topic \"{topic}\" (cwd \"{cwd}\") first.\n\n{}",
+        text("level"),
+        step_work(step, topic, text("subject")),
+    );
+    let missing: Vec<&str> = flow["missing"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["message"].as_str())
+        .collect();
+    if !missing.is_empty() && flow["gate"].is_null() {
+        out.push_str("\n\nStill missing:");
+        for m in missing.iter().take(MAX_LINES) {
+            out.push_str(&format!("\n- {m}"));
+        }
+        if missing.len() > MAX_LINES {
+            out.push_str(&format!("\n- and {} more", missing.len() - MAX_LINES));
+        }
+    }
+    if step != "done" {
+        out.push_str("\n\nWhen this step is done, run `seamdeck_gate` and read `flow`. Go on only while `flow.turn` is `agent`; otherwise stop and tell me whose turn it is.");
+    }
+    out
+}
+
+/// Lines of a list before the rest is only counted.
+const MAX_LINES: usize = 30;
+
+/// What a topic page can ask an agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// The current step of the flow; for a topic without one, the ship prompt.
+    Step,
+    WriteChecks,
+    Verify,
+    OpenItems,
+}
+
+impl Ask {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "step" => Some(Self::Step),
+            "write_checks" => Some(Self::WriteChecks),
+            "verify" => Some(Self::Verify),
+            "open_items" => Some(Self::OpenItems),
+            _ => None,
+        }
+    }
+}
+
+/// The prompt for one topic. `ids` narrows [`Ask::Verify`] and [`Ask::OpenItems`] to some checks
+/// or items; empty means all that are waiting.
+pub fn for_topic(
+    project: &Path,
+    topic: &str,
+    ask: Ask,
+    ids: &[String],
+    saved: Option<Language>,
+) -> Result<String, WorkError> {
+    let all = insight::read(project)?;
+    let doc = all["topics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|t| &t["insight"])
+        .find(|d| d["topic"] == topic)
+        .ok_or_else(|| WorkError::Invalid(format!("no readable topic {topic}")))?;
+    let list = |k: &str, keep: &dyn Fn(&Value) -> bool| -> Vec<Value> {
+        let rows = doc[k].as_array().into_iter().flatten();
+        rows.filter(|r| match ids {
+            [] => keep(r),
+            _ => ids.iter().any(|id| r["id"] == id.as_str()),
+        })
+        .cloned()
+        .collect()
+    };
+    let lines = |rows: &[Value], keys: &[&str]| -> String {
+        let mut out: Vec<String> = rows
+            .iter()
+            .take(MAX_LINES)
+            .map(|r| {
+                let cells: Vec<&str> = keys.iter().filter_map(|k| r[*k].as_str()).collect();
+                format!("- {}", cells.join(" · "))
+            })
+            .collect();
+        if rows.len() > MAX_LINES {
+            let rest: Vec<&str> = rows[MAX_LINES..]
+                .iter()
+                .filter_map(|r| r["id"].as_str())
+                .collect();
+            out.push(format!("- and {}", rest.join(", ")));
+        }
+        out.join("\n")
+    };
+    let cwd = project.display();
+    let context = format!("Call `seamdeck_context` with topic \"{topic}\" (cwd \"{cwd}\") first.");
+    let nothing = |what: &str| Err(WorkError::Invalid(format!("{topic} has no {what}")));
+    let body = match ask {
+        Ask::Step => match topic_flow(project, topic)? {
+            Value::Null => {
+                let Some(reference) = doc["refs"][0].as_str() else {
+                    return nothing("ref to ship");
+                };
+                let input = ShipInput {
+                    reference: reference.to_owned(),
+                    url: None,
+                    title: None,
+                    branch: None,
+                    mode: Mode::Full,
+                    language: saved,
+                };
+                return Ok(ship(project, &input)?.0);
+            }
+            flow => step_text(topic, &flow, &cwd.to_string()),
+        },
+        Ask::WriteChecks => format!(
+            "Compare the checks of the topic \"{topic}\" with its brief and sources, and add the ones that are missing. {context}
+
+1. Each requirement needs at least one check: a sentence that can pass or fail, with layer, how it is judged, `covers` and status not_verified.
+2. Continue the existing CHK numbering. Never renumber, reuse or delete an id; retire a check with `retired: true` (BR-Q01).
+3. Keep it short: at most 3 checks per requirement and 40 per topic. Run `seamdeck validate` until it exits 0.
+
+If the direction was already approved, new checks need my approval again: show me the list before you write it. Finally, list the checks you added and the requirement each one covers."
+        ),
+        Ask::Verify => {
+            let rows = list("checks", &|c| {
+                c["retired"] != true && c["layer"] != "qc" && c["status"] != "pass"
+            });
+            if rows.is_empty() {
+                return nothing("check to verify");
+            }
+            format!(
+                "Verify these {} checks of the topic \"{topic}\" and record the results. {context}
+
+{}
+
+1. Prove each one the way its `how` says: the UI in a browser, the API over HTTP, a test. Reading the code is not a pass.
+2. {EVIDENCE}
+3. When something is missing (an account, a mock, data), record a blocker with `seamdeck_record_open_item`, its owner and the check it blocks.
+
+Finally, say how many passed, failed and were left not verified, with the cause of each failure.",
+                rows.len(),
+                lines(&rows, &["id", "text", "how"])
+            )
+        }
+        Ask::OpenItems => {
+            let rows = list("open_items", &|o| o["status"] == "open");
+            if rows.is_empty() {
+                return nothing("open item");
+            }
+            format!(
+                "Settle these {} open items of the topic \"{topic}\". {context}
+
+{}
+
+Look for each answer in the sources, the code and the tracker. When you find it, resolve the item with `seamdeck_record_open_item` (action resolve, with where the answer is); when the answer is a choice, pass decision and why in the same call. When only a person can answer, draft the question for its owner and ask me. Do not guess.",
+                rows.len(),
+                lines(&rows, &["id", "kind", "owner", "text"])
+            )
+        }
+    };
+    let written = doc["language"].as_str().and_then(Language::parse);
+    let writing = language::language_line(written.or(saved));
+    Ok(format!(
+        "{body}\n\n{NO_SIDE_EFFECTS}\n\n{writing} {}",
+        language::WRITING_RULES
     ))
 }

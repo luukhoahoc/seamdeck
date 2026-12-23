@@ -451,5 +451,13 @@ fn ship_prompt_without_a_topic_asks_to_create_one() {
     assert_eq!(topic, None);
     assert!(text.contains("no topic for demo#999"), "{text}");
     assert!(text.contains("insight-files"), "{text}");
+    // The level comes first, and Quick ends without a topic.
+    let (level, topic) = (text.find("pick a level"), text.find("insight.json"));
+    assert!(level.is_some() && level < topic, "{text}");
+    assert!(text.contains("Quick: small, clear and easy to undo. Do not create a topic."));
+    assert!(
+        !text.contains("seamdeck_record_check"),
+        "no later step: {text}"
+    );
     assert!(prompt::ship(&demo(), &ship("  ")).is_err());
 }
