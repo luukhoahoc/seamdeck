@@ -79,7 +79,7 @@ impl Step {
         }
     }
 
-    /// Who has to act: `human`, `agent`, `other_agent` (not one that built it) or `nobody`.
+    /// Who has to act: `human`, `agent`, `other_agent` (one that did not build it, such as a fresh subagent) or `nobody`.
     pub fn turn(self) -> &'static str {
         match self.gate() {
             Some(_) => "human",
@@ -293,7 +293,7 @@ fn build_missing(doc: &Insight, s: &Signals) -> Vec<Value> {
 }
 
 fn review_missing(doc: &Insight, d: &Delivery, s: &Signals) -> Option<Value> {
-    let fix = "have an agent session that recorded no check review the diff and record it";
+    let fix = "start a fresh subagent (or a new session) that did not build this; have it review the diff and record the result itself with seamdeck_record_flow";
     let bad = |rule, message: String| Some(problem(rule, message, fix, &[]));
     let Some(r) = &d.review else {
         return bad(
@@ -317,14 +317,25 @@ fn review_missing(doc: &Insight, d: &Delivery, s: &Signals) -> Option<Value> {
             format!("the review at {:.7} no longer holds: {why}", r.commit),
         );
     }
-    (r.verdict == ReviewVerdict::Changes).then(|| {
-        problem(
-            "delivery.review",
-            format!("the review left {} finding(s) open", r.findings.len()),
-            "fix them, then ask for another review",
-            &[],
-        )
-    })
+    None
+}
+
+/// A review that still holds and asks for changes: the builder's turn, not the reviewer's.
+fn findings_left(d: &Delivery) -> Option<Value> {
+    let r = d
+        .review
+        .as_ref()
+        .filter(|r| r.verdict == ReviewVerdict::Changes)?;
+    Some(problem(
+        "delivery.review",
+        format!(
+            "the review left {} finding(s) open: {}",
+            r.findings.len(),
+            r.findings.join("; ")
+        ),
+        "fix them, verify and commit, then start another fresh subagent to review again",
+        &[],
+    ))
 }
 
 fn final_missing(d: &Delivery, s: &Signals) -> Option<Value> {
@@ -374,7 +385,11 @@ pub fn steps(doc: &Insight, s: &Signals) -> Vec<StepReport> {
         add(Step::ApproveProof, proof.into_iter().collect());
     }
 
-    let left = build_missing(doc, s);
+    let mut left = build_missing(doc, s);
+    let review = review_missing(doc, d, s);
+    if review.is_none() {
+        left.extend(findings_left(d));
+    }
     let verify_only = s.changed > 0
         && left
             .iter()
@@ -386,10 +401,7 @@ pub fn steps(doc: &Insight, s: &Signals) -> Vec<StepReport> {
     };
     add(Step::Build, build);
     add(Step::Verify, verify);
-    add(
-        Step::Review,
-        review_missing(doc, d, s).into_iter().collect(),
-    );
+    add(Step::Review, review.into_iter().collect());
     add(
         Step::ApproveFinal,
         final_missing(d, s).into_iter().collect(),

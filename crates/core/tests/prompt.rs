@@ -75,6 +75,17 @@ fn a_step_prompt_talks_about_that_step_only() {
 }
 
 #[test]
+fn after_building_the_agent_goes_on_through_a_fresh_subagent() {
+    let mut doc = topic();
+    doc["delivery"] = json!({"level": "standard", "reason": "stored data"});
+    let (_t, root) = repo(&doc);
+    let text = ask(&root, Ask::Step);
+    assert!(text.contains("start a fresh subagent"), "{text}");
+    assert!(text.contains("after 3 reviews"), "{text}");
+    assert!(!text.contains("otherwise stop"), "{text}");
+}
+
+#[test]
 fn a_topic_without_a_flow_keeps_the_ship_prompt() {
     let (_t, root) = repo(&topic());
     let text = ask(&root, Ask::Step);

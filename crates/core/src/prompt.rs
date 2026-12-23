@@ -177,7 +177,11 @@ fn step_work(step: &str, topic: &str, subject: &str) -> String {
         "build" => "Build what the brief and the checks ask, nothing more. Follow the plan when there is one. Changing the brief or the meaning of a check needs my approval again, so ask before you do it.".into(),
         "verify" => format!("Verify the checks below the way each `how` says: the UI in a browser, the API over HTTP, a test. Reading the code is not a pass. {EVIDENCE}"),
         "review" => format!(
-            "Review this work as someone who did not build it. If you recorded any check on \"{topic}\" in this session, stop and ask me to open a new session. Read the brief, the checks and the diff, run what you need, and look for what the checks miss. Do not fix anything. Record the result with `seamdeck_record_flow` (action review): pass, or changes with each finding naming the file and what goes wrong, plus the commit you reviewed and at least one http(s) evidence link."
+            "This work needs a review by someone who did not build it.
+
+If you built it or recorded a check on \"{topic}\" in this session, do not review it yourself. Start a subagent with a fresh context (not a copy of this conversation). Give it the topic, the working directory, the commit and the reviewer's instructions below, but not your own opinion of the work. It records the result itself; never record a review for it. When it asks for changes, fix them, verify, commit, and start another fresh subagent for the next review. After 3 reviews with findings still open, stop and tell me. If you cannot start a subagent, ask me to open a new session.
+
+Reviewer's instructions: read the brief, the checks and the diff, run what you need, and look for what the checks miss. Do not fix anything. Record the result with `seamdeck_record_flow` (action review): pass, or changes with each finding naming the file and what goes wrong, plus the commit you reviewed and at least one http(s) evidence link. If you are a subagent and your host gives you no session id of your own (Claude Code, Hermes), also pass `subagent` with a name for yourself."
         ),
         "approve_final" => approve("what changed, the check table (`seamdeck export --format mr`), the review result and what is still open", "final"),
         "release" => "Record where the result was delivered with `seamdeck_record_flow` (action release): a link or a commit. Ask me before you publish, deploy or merge anything.".into(),
@@ -225,7 +229,7 @@ fn step_text(topic: &str, flow: &Value, cwd: &str) -> String {
         }
     }
     if step != "done" {
-        out.push_str("\n\nWhen this step is done, run `seamdeck_gate` and read `flow`. Go on only while `flow.turn` is `agent`; otherwise stop and tell me whose turn it is.");
+        out.push_str("\n\nWhen this step is done, run `seamdeck_gate` and read `flow`. Go on while `flow.turn` is `agent`. When it is `other_agent`, start a fresh subagent that reviews the work and records the result itself, then go on from what it recorded; after 3 reviews with findings still open, stop and tell me. When it is `human`, stop and tell me what you need.");
     }
     out
 }

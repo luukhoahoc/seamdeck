@@ -919,7 +919,6 @@ impl Server {
         let from_env = [
             ("codex", "CODEX_THREAD_ID"),
             ("claude", "CLAUDE_CODE_SESSION_ID"),
-            ("hermes", "HERMES_SESSION_ID"),
         ]
         .into_iter()
         .find(|(name, _)| harness.contains(name))
@@ -933,6 +932,18 @@ impl Server {
         .flatten()
         .map(|s| s.trim().to_owned())
         .find(|s| !s.is_empty())
+    }
+
+    /// The session a review counts for. Codex gives a subagent its own thread, so what it says is
+    /// ignored there. Other hosts share one session between an agent and its subagents: the
+    /// subagent names itself, and the stored `<session>/<name>` shows that this was declared.
+    fn reviewer(&self, meta: &Value, args: &Value) -> Option<String> {
+        let session = self.session(meta, args)?;
+        let name = args["subagent"].as_str().unwrap_or("").trim();
+        if meta["threadId"].is_string() || name.is_empty() {
+            return Some(session);
+        }
+        Some(format!("{session}/{name}"))
     }
 
     /// Serve until stdin closes. Each line is one JSON-RPC message.
@@ -995,22 +1006,26 @@ impl Server {
                 if !tools().iter().any(|t| t["name"] == name) {
                     return Err((-32602, format!("unknown tool {name}")));
                 }
-                Ok(
-                    match self.call(name, &args, self.session(&params["_meta"], &args)) {
-                        Ok(v) => json!({
-                            // The map is text made to be read as is: JSON around it only costs tokens.
-                            "content": [{"type": "text", "text": match v["text"].as_str() {
-                                Some(t) if name == "seamdeck_map" => t.to_owned(),
-                                _ => pretty(&v),
-                            }}],
-                            "structuredContent": v,
-                            "isError": false,
-                        }),
-                        Err(m) => {
-                            json!({"content": [{"type": "text", "text": m}], "isError": true})
-                        }
-                    },
-                )
+                let meta = &params["_meta"];
+                let session = if name == "seamdeck_record_flow" && args["action"] == "review" {
+                    self.reviewer(meta, &args)
+                } else {
+                    self.session(meta, &args)
+                };
+                Ok(match self.call(name, &args, session) {
+                    Ok(v) => json!({
+                        // The map is text made to be read as is: JSON around it only costs tokens.
+                        "content": [{"type": "text", "text": match v["text"].as_str() {
+                            Some(t) if name == "seamdeck_map" => t.to_owned(),
+                            _ => pretty(&v),
+                        }}],
+                        "structuredContent": v,
+                        "isError": false,
+                    }),
+                    Err(m) => {
+                        json!({"content": [{"type": "text", "text": m}], "isError": true})
+                    }
+                })
             }
             "prompts/list" => Ok(json!({"prompts": [ship_prompt()]})),
             "prompts/get" => {
@@ -1335,7 +1350,7 @@ fn tools() -> Vec<Value> {
         json!({
             "name": "seamdeck_record_flow",
             "title": "Record a project flow step",
-            "description": "Move a topic through its flow (spec, plan, build, verify, review, release). seamdeck_context returns `flow` with the current step, whose turn it is and what is missing. action level: start the flow; standard, or full for a new direction or several modules (any change to how permissions, sign-in, money or stored data behave is at least standard; small and easy to undo work needs no topic). action plan: full only. action approve: only after you showed the user the content and they said yes, with their exact words in quote; never approve for them. action review: only from a session that recorded no check on this topic; changes lists the findings. action release: where the result was delivered. Quotes and findings are public if the repository is. On error nothing changes.",
+            "description": "Move a topic through its flow (spec, plan, build, verify, review, release). seamdeck_context returns `flow` with the current step, whose turn it is and what is missing. action level: start the flow; standard, or full for a new direction or several modules (any change to how permissions, sign-in, money or stored data behave is at least standard; small and easy to undo work needs no topic). action plan: full only. action approve: only after you showed the user the content and they said yes, with their exact words in quote; never approve for them. action review: recorded by the reviewer itself, a fresh subagent or session that built nothing here; changes lists the findings, the builder fixes them, then another fresh subagent reviews. action release: where the result was delivered. Quotes and findings are public if the repository is. On error nothing changes.",
             "inputSchema": {"type": "object", "properties": {
                 "cwd": cwd, "topic": topic,
                 "action": {"type": "string", "enum": ["level", "plan", "approve", "review", "release"]},
@@ -1352,6 +1367,7 @@ fn tools() -> Vec<Value> {
                 "commit": {"type": "string", "description": "review: the commit you reviewed."},
                 "evidence": {"type": "array", "items": {"type": "string"}, "description": "review: http(s) links to what you looked at."},
                 "release": {"type": "string", "description": "release: a link or a commit."},
+                "subagent": {"type": "string", "description": "review: a name for this reviewer, only when you are a subagent and your host gives you no session id of your own (Claude Code, Hermes)."},
                 "agent": agent, "session": session,
             }, "required": ["topic", "action"], "additionalProperties": false},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},

@@ -256,7 +256,17 @@ fn apply(
             if delivery::builders(doc).contains(&session) {
                 return Err(invalid(format!(
                     "session {session} recorded checks on this topic, so its review is not \
-                     independent; ask the user to open a new agent session for the review"
+                     independent; start a fresh subagent and let it record the review itself (when \
+                     the host gives it no session of its own, it passes `subagent`)"
+                )));
+            }
+            let asked = d.review.as_ref().is_some_and(|r| {
+                r.verdict == ReviewVerdict::Changes && r.by.session.as_deref() == Some(session)
+            });
+            if asked && verdict == ReviewVerdict::Pass {
+                return Err(invalid(format!(
+                    "session {session} asked for the changes, so it cannot pass them; start \
+                     another fresh subagent for this review"
                 )));
             }
             d.review = Some(Review {

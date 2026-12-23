@@ -278,7 +278,20 @@ fn review_needs_another_session_and_the_current_code() {
 
         v["delivery"]["review"]["verdict"] = json!("changes");
         v["delivery"]["review"]["findings"] = json!(["the limit resets too early"]);
-        expect(&v, &s, "review", "other_agent", &["delivery.review"]);
+        expect(&v, &s, "build", "agent", &["delivery.review"]);
+
+        // Fixed in covered code: the old review is stale, so a reviewer is next again.
+        let fixed = Signals {
+            since_review: Moved::Files(vec!["src/a.rs".into()]),
+            ..at_head()
+        };
+        expect(
+            &v,
+            &fixed,
+            "review",
+            "other_agent",
+            &["delivery.review_stale"],
+        );
     }
 }
 

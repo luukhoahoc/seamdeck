@@ -695,3 +695,53 @@ fn the_session_comes_from_the_variable_of_the_harness_in_use() {
     let c = checks.iter().find(|c| c["id"] == "CHK-RL-04").unwrap();
     assert_eq!(c["by"]["session"], "claude-1");
 }
+
+/// Build in one session, let a subagent ask for changes, then have another one pass the fix.
+#[test]
+fn a_fresh_subagent_reviews_and_another_one_passes_the_fix() {
+    let (_t, root, head) = repo();
+    // Claude Code: the agent and its subagents share one server and one session.
+    let mut s =
+        server(&root).with_env(|k| (k == "CLAUDE_CODE_SESSION_ID").then(|| "claude-1".to_owned()));
+    let level = json!({"topic": "RL", "action": "level", "level": "standard", "reason": "sign-in"});
+    call(&mut s, "seamdeck_record_flow", level);
+    let (err, _, text) = call(&mut s, "seamdeck_record_check", pass(&head, "CHK-RL-04"));
+    assert!(!err, "{text}");
+    let named = |name: &str, verdict: &str, findings: Value| {
+        let mut args = review(&head);
+        args["subagent"] = json!(name);
+        args["verdict"] = json!(verdict);
+        args["findings"] = findings;
+        args
+    };
+    let refused = |s: &mut Server, meta: Value, args: Value, why: &str| {
+        let before = fs::read(root.join(RL)).unwrap();
+        let (err, text) = call_from(s, meta, "seamdeck_record_flow", args);
+        assert!(err && text.contains(why), "{text}");
+        assert_eq!(fs::read(root.join(RL)).unwrap(), before);
+    };
+
+    refused(&mut s, json!({}), review(&head), "fresh subagent");
+    let first = named("review-1", "changes", json!(["src/a.rs resets too early"]));
+    let (err, _, text) = call(&mut s, "seamdeck_record_flow", first);
+    assert!(!err, "{text}");
+    let same = named("review-1", "pass", json!([]));
+    refused(&mut s, json!({}), same, "asked for the changes");
+    let second = named("review-2", "pass", json!([]));
+    let (err, _, text) = call(&mut s, "seamdeck_record_flow", second);
+    assert!(!err, "{text}");
+    let doc = read(&root);
+    assert_eq!(
+        doc["delivery"]["review"]["by"]["session"],
+        "claude-1/review-2"
+    );
+    validate_ok(&root);
+
+    // Codex tells subagents apart itself, so a builder cannot pass for one by naming itself.
+    let builder = json!({"threadId": "thread-a"});
+    let args = pass(&head, "CHK-RL-04");
+    let (err, text) = call_from(&mut s, builder.clone(), "seamdeck_record_check", args);
+    assert!(!err, "{text}");
+    let args = named("review-3", "pass", json!([]));
+    refused(&mut s, builder, args, "not independent");
+}
