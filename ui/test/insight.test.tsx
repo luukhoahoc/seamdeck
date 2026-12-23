@@ -6,6 +6,7 @@ import { App } from "../src/app/App";
 import { HostProvider } from "../src/host/context";
 import { CoreError, type HostPort } from "../src/host/port";
 import { I18nProvider } from "../src/i18n";
+import { InsightForRef } from "../src/insight/InsightForRef";
 import { excalidrawSvg, naturalSize } from "../src/insight/Diagram";
 import { resetInsightCache } from "../src/insight/InsightPage";
 import { resetOverview } from "../src/insight/overview";
@@ -463,6 +464,20 @@ describe("Project flow strip", () => {
     const sent = core.calls.filter((c) => c.method === "insight.approve").map((c) => c.params);
     expect(sent).toEqual([{ project: PROJECT, topic: "RL", gate: "final", subject: "abcdef1234567" }]);
     expect(core.chat).toEqual([]);
+  });
+
+  it("AC-8: an issue or MR drawer shows the same strip and keeps one main action", async () => {
+    const core = flowCore(at("verify", "agent"));
+    render(
+      <HostProvider host={core.host}>
+        <I18nProvider locale="en">
+          <InsightForRef refs={["demo#12"]} />
+        </I18nProvider>
+      </HostProvider>,
+    );
+    const box = within(await strip());
+    expect(box.getByRole("status").textContent).toBe("The agent has checks to verify.");
+    expect([...document.querySelectorAll(".sd-btn-primary")].map((x) => x.textContent)).toEqual(["Give to the agent"]);
   });
 
   it("a topic without a flow shows no strip and asks the gate nothing", async () => {
