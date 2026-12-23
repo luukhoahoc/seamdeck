@@ -14,7 +14,8 @@ use url::Url;
 
 use crate::diagnostic::Diagnostic;
 use crate::model::{
-    Affect, AffectStatus, Check, Insight, OpenItemStatus, SUPPORTED_VERSION, Status,
+    Affect, AffectStatus, ApprovalGate, ApprovalVia, Check, Delivery, Insight, OpenItemStatus,
+    ReviewVerdict, SUPPORTED_VERSION, Status,
 };
 
 /// `^[A-Z][A-Z0-9]{1,5}$`
@@ -397,6 +398,9 @@ pub fn validate_insight(file: &Path, doc: &Insight) -> Vec<Diagnostic> {
             }
         }
     }
+    if let Some(delivery) = &doc.delivery {
+        validate_delivery(delivery, &known, &mut push);
+    }
     if doc.language.is_some() {
         d.extend(writing_warnings(file, doc));
     }
@@ -438,6 +442,98 @@ fn validate_affect(
         if let Some(why) = covers_glob_error(g) {
             push(format!("{at}/paths/{k}"), "BR-S01", format!("`{g}`: {why}"));
         }
+    }
+}
+
+/// Shape only. Whether a step is done, or an approval still holds, is [`crate::delivery`]'s call:
+/// a topic in the middle of its flow is a valid file.
+fn validate_delivery(
+    d: &Delivery,
+    checks: &HashMap<&str, &Check>,
+    push: &mut impl FnMut(String, &'static str, String),
+) {
+    let mut bad =
+        |at: String, message: &str| push(format!("/delivery/{at}"), "delivery", message.into());
+    let time = "not an RFC 3339 date-time or a YYYY-MM-DD date";
+    if d.reason.trim().is_empty() {
+        bad("reason".into(), "say why this level fits");
+    }
+    if let Some(plan) = &d.plan {
+        if plan.summary.trim().is_empty() {
+            bad("plan/summary".into(), "summary must not be empty");
+        }
+        let mut seen = HashSet::new();
+        for (i, t) in plan.tasks.iter().enumerate() {
+            if t.id.trim().is_empty() || t.text.trim().is_empty() {
+                bad(format!("plan/tasks/{i}"), "a task needs an id and a text");
+            }
+            if !seen.insert(&t.id) {
+                bad(format!("plan/tasks/{i}/id"), "duplicate task id");
+            }
+            for (j, c) in t.checks.iter().enumerate() {
+                if !checks.contains_key(c.as_str()) {
+                    bad(
+                        format!("plan/tasks/{i}/checks/{j}"),
+                        "no such check in this topic",
+                    );
+                }
+            }
+        }
+        for (i, c) in plan.riskiest.iter().enumerate() {
+            if !checks.contains_key(c.as_str()) {
+                bad(format!("plan/riskiest/{i}"), "no such check in this topic");
+            }
+        }
+    }
+    for (i, a) in d.approvals.iter().flatten().enumerate() {
+        let tied = match a.gate {
+            ApprovalGate::Final => is_commit_id(&a.subject),
+            _ => a
+                .subject
+                .strip_prefix("sha256:")
+                .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())),
+        };
+        if !tied {
+            bad(
+                format!("approvals/{i}/subject"),
+                "must be the commit for `final`, else sha256:<64 hex>",
+            );
+        }
+        if a.via == ApprovalVia::Quote && a.quote.as_deref().is_none_or(|q| q.trim().is_empty()) {
+            bad(
+                format!("approvals/{i}/quote"),
+                "an approval written by an agent needs the person's exact words",
+            );
+        }
+        if !is_timestamp_or_date(&a.at) {
+            bad(format!("approvals/{i}/at"), time);
+        }
+    }
+    if let Some(r) = &d.review {
+        if (r.verdict == ReviewVerdict::Pass) != r.findings.is_empty() {
+            bad(
+                "review/findings".into(),
+                "`changes` lists what to fix; `pass` lists nothing",
+            );
+        }
+        if !is_commit_id(&r.commit) {
+            bad("review/commit".into(), "not a 7-40 char hex commit id");
+        }
+        if r.evidence.is_empty() || !r.evidence.iter().all(|e| is_http_url(e)) {
+            bad("review/evidence".into(), "needs at least one http(s) link");
+        }
+        if r.by.session.as_deref().is_none_or(|s| s.trim().is_empty()) {
+            bad("review/by/session".into(), "a review needs its session id");
+        }
+        if !is_timestamp_or_date(&r.at) {
+            bad("review/at".into(), time);
+        }
+    }
+    if let Some(r) = &d.release
+        && !is_http_url(r)
+        && !is_commit_id(r)
+    {
+        bad("release".into(), "must be an http(s) link or a commit id");
     }
 }
 
@@ -562,7 +658,7 @@ fn validate_check(c: &Check, i: usize, push: &mut impl FnMut(String, &'static st
         );
     }
     if let Some(sha) = &c.commit
-        && (!(7..=40).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        && !is_commit_id(sha)
     {
         push(
             format!("/checks/{i}/commit"),
@@ -587,6 +683,10 @@ fn status_word(s: Status) -> &'static str {
         Status::Pass => "pass",
         Status::Fail => "fail",
     }
+}
+
+fn is_commit_id(s: &str) -> bool {
+    (7..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn is_http_url(s: &str) -> bool {

@@ -55,6 +55,125 @@ pub struct Insight {
     /// What happens step by step on screen. Not test steps: a check never carries steps (BR-N10).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flows: Option<Vec<Flow>>,
+    /// How this work moves from spec to release. A topic without it has no steps or approvals.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<Delivery>,
+}
+
+/// The project flow of a topic. The current step is derived, never stored
+/// ([`crate::delivery::steps`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(optional_fields)]
+pub struct Delivery {
+    pub level: Level,
+    /// One sentence: why this level.
+    pub reason: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<DeliveryPlan>,
+    /// Append-only; the last one of each gate counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<Vec<Approval>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
+    /// Every session that ever recorded a verdict here. A reviewer must not be one of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub builders: Option<Vec<String>>,
+    /// Where the result was delivered: a link or a commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release: Option<String>,
+}
+
+/// `full` adds an approved plan, a proof of the riskiest part and a release record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    Standard,
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct DeliveryPlan {
+    /// The approach and the choices that are costly to change.
+    pub summary: String,
+    pub tasks: Vec<DeliveryTask>,
+    /// Checks that prove the part most likely to fail. Built and approved first.
+    pub riskiest: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct DeliveryTask {
+    pub id: String,
+    pub text: String,
+    /// Check ids this task makes true.
+    pub checks: Vec<String>,
+}
+
+/// A person said yes. A trace, not a lock: whoever can edit the file can forge one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(optional_fields)]
+pub struct Approval {
+    pub gate: ApprovalGate,
+    /// What was approved: `sha256:...` of the content, or the commit for `final`.
+    pub subject: String,
+    pub via: ApprovalVia,
+    /// The person's exact words. Required when `via` is `quote`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    /// RFC 3339 date-time or a `YYYY-MM-DD` date (S2).
+    #[schemars(extend("anyOf" = [{"format": "date-time"}, {"format": "date"}]))]
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalGate {
+    Direction,
+    Plan,
+    Proof,
+    Final,
+}
+
+impl ApprovalGate {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Direction => "direction",
+            Self::Plan => "plan",
+            Self::Proof => "proof",
+            Self::Final => "final",
+        }
+    }
+}
+
+/// `panel`: the person pressed the button. `quote`: an agent wrote down what they said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalVia {
+    Panel,
+    Quote,
+}
+
+/// The last independent review.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Review {
+    pub verdict: ReviewVerdict,
+    /// What still has to be fixed. Empty when `verdict` is `pass`.
+    pub findings: Vec<String>,
+    /// Commit the review looked at.
+    pub commit: String,
+    /// Links (http/https) to what the reviewer looked at or wrote.
+    pub evidence: Vec<String>,
+    /// `session` is required: it is how the review is told apart from the build.
+    pub by: Actor,
+    /// RFC 3339 date-time or a `YYYY-MM-DD` date (S2).
+    #[schemars(extend("anyOf" = [{"format": "date-time"}, {"format": "date"}]))]
+    pub at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewVerdict {
+    Pass,
+    Changes,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]

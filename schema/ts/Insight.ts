@@ -2,6 +2,7 @@
 import type { Brief } from "./Brief";
 import type { Check } from "./Check";
 import type { Decision } from "./Decision";
+import type { Delivery } from "./Delivery";
 import type { Flow } from "./Flow";
 import type { OpenItem } from "./OpenItem";
 
@@ -29,4 +30,8 @@ language?: string,
 /**
  * What happens step by step on screen. Not test steps: a check never carries steps (BR-N10).
  */
-flows?: Array<Flow>, };
+flows?: Array<Flow>, 
+/**
+ * How this work moves from spec to release. A topic without it has no steps or approvals.
+ */
+delivery?: Delivery, };

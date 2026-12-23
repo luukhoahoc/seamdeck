@@ -9,6 +9,7 @@ pub mod canonical;
 pub mod clipboard;
 pub mod codemap;
 pub mod context;
+pub mod delivery;
 pub mod diagnostic;
 pub mod export;
 pub mod files;

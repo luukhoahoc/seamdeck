@@ -69,6 +69,61 @@
       ],
       "type": "string"
     },
+    "Approval": {
+      "description": "A person said yes. A trace, not a lock: whoever can edit the file can forge one.",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "format": "date-time"
+            },
+            {
+              "format": "date"
+            }
+          ],
+          "description": "RFC 3339 date-time or a `YYYY-MM-DD` date (S2).",
+          "type": "string"
+        },
+        "gate": {
+          "$ref": "#/$defs/ApprovalGate"
+        },
+        "quote": {
+          "description": "The person's exact words. Required when `via` is `quote`.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "What was approved: `sha256:...` of the content, or the commit for `final`.",
+          "type": "string"
+        },
+        "via": {
+          "$ref": "#/$defs/ApprovalVia"
+        }
+      },
+      "required": [
+        "gate",
+        "subject",
+        "via",
+        "at"
+      ],
+      "type": "object"
+    },
+    "ApprovalGate": {
+      "enum": [
+        "direction",
+        "plan",
+        "proof",
+        "final"
+      ],
+      "type": "string"
+    },
+    "ApprovalVia": {
+      "description": "`panel`: the person pressed the button. `quote`: an agent wrote down what they said.",
+      "enum": [
+        "panel",
+        "quote"
+      ],
+      "type": "string"
+    },
     "Brief": {
       "description": "What the agent understood about the job. Keep it to about one screen.",
       "properties": {
@@ -240,6 +295,97 @@
       ],
       "type": "object"
     },
+    "Delivery": {
+      "description": "The project flow of a topic. The current step is derived, never stored\n([`crate::delivery::steps`]).",
+      "properties": {
+        "approvals": {
+          "description": "Append-only; the last one of each gate counts.",
+          "items": {
+            "$ref": "#/$defs/Approval"
+          },
+          "type": "array"
+        },
+        "builders": {
+          "description": "Every session that ever recorded a verdict here. A reviewer must not be one of them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "level": {
+          "$ref": "#/$defs/Level"
+        },
+        "plan": {
+          "$ref": "#/$defs/DeliveryPlan"
+        },
+        "reason": {
+          "description": "One sentence: why this level.",
+          "type": "string"
+        },
+        "release": {
+          "description": "Where the result was delivered: a link or a commit.",
+          "type": "string"
+        },
+        "review": {
+          "$ref": "#/$defs/Review"
+        }
+      },
+      "required": [
+        "level",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "DeliveryPlan": {
+      "properties": {
+        "riskiest": {
+          "description": "Checks that prove the part most likely to fail. Built and approved first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "description": "The approach and the choices that are costly to change.",
+          "type": "string"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/DeliveryTask"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary",
+        "tasks",
+        "riskiest"
+      ],
+      "type": "object"
+    },
+    "DeliveryTask": {
+      "properties": {
+        "checks": {
+          "description": "Check ids this task makes true.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "checks"
+      ],
+      "type": "object"
+    },
     "Flow": {
       "properties": {
         "kind": {
@@ -279,6 +425,14 @@
         "qc",
         "data",
         "any"
+      ],
+      "type": "string"
+    },
+    "Level": {
+      "description": "`full` adds an approved plan, a proof of the riskiest part and a release record.",
+      "enum": [
+        "standard",
+        "full"
       ],
       "type": "string"
     },
@@ -338,6 +492,64 @@
       ],
       "type": "string"
     },
+    "Review": {
+      "description": "The last independent review.",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "format": "date-time"
+            },
+            {
+              "format": "date"
+            }
+          ],
+          "description": "RFC 3339 date-time or a `YYYY-MM-DD` date (S2).",
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/Actor",
+          "description": "`session` is required: it is how the review is told apart from the build."
+        },
+        "commit": {
+          "description": "Commit the review looked at.",
+          "type": "string"
+        },
+        "evidence": {
+          "description": "Links (http/https) to what the reviewer looked at or wrote.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "findings": {
+          "description": "What still has to be fixed. Empty when `verdict` is `pass`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "verdict": {
+          "$ref": "#/$defs/ReviewVerdict"
+        }
+      },
+      "required": [
+        "verdict",
+        "findings",
+        "commit",
+        "evidence",
+        "by",
+        "at"
+      ],
+      "type": "object"
+    },
+    "ReviewVerdict": {
+      "enum": [
+        "pass",
+        "changes"
+      ],
+      "type": "string"
+    },
     "Status": {
       "enum": [
         "not_verified",
@@ -391,6 +603,10 @@
         "$ref": "#/$defs/Decision"
       },
       "type": "array"
+    },
+    "delivery": {
+      "$ref": "#/$defs/Delivery",
+      "description": "How this work moves from spec to release. A topic without it has no steps or approvals."
     },
     "flows": {
       "description": "What happens step by step on screen. Not test steps: a check never carries steps (BR-N10).",
