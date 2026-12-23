@@ -13,10 +13,11 @@ import { AgentSection } from "./AgentSection";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { FilesSection } from "./FilesSection";
 import { HostsSection } from "./HostsSection";
+import { InsightSection } from "./InsightSection";
 import { ViewsSection } from "./ViewsSection";
 
-export type Tab = "connections" | "hosts" | "agent" | "views" | "files" | "import" | "about";
-const TABS: Tab[] = ["connections", "hosts", "agent", "views", "files", "import", "about"];
+export type Tab = "connections" | "hosts" | "agent" | "insight" | "views" | "files" | "import" | "about";
+const TABS: Tab[] = ["connections", "hosts", "agent", "insight", "views", "files", "import", "about"];
 
 interface Loaded {
   saved: WorkDraft;
@@ -139,6 +140,7 @@ export function SettingsPage(props: { tab?: Tab; onTab?: (tab: Tab) => void; onS
         ) : null}
         {tab === "hosts" ? <HostsSection api={api} hosts={loaded.hosts} onChanged={() => void changed()} /> : null}
         {tab === "agent" ? <AgentSection /> : null}
+        {tab === "insight" ? <InsightSection api={api} /> : null}
         {tab === "files" ? <FilesSection api={api} /> : null}
         {tab === "import" ? <ImportSection api={api} onImported={() => void changed()} /> : null}
         {tab === "about" ? <About pong={loaded.pong} saved={loaded.saved} /> : null}

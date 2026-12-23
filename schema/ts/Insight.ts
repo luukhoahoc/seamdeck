@@ -2,6 +2,7 @@
 import type { Brief } from "./Brief";
 import type { Check } from "./Check";
 import type { Decision } from "./Decision";
+import type { Flow } from "./Flow";
 import type { OpenItem } from "./OpenItem";
 
 /**
@@ -19,4 +20,13 @@ topic: string,
 /**
  * Tracker references, e.g. `crm#12`, `app!1500`. Used to match issue/MR comments.
  */
-refs: Array<string>, brief: Brief, checks: Array<Check>, open_items: Array<OpenItem>, decisions: Array<Decision>, };
+refs: Array<string>, brief: Brief, checks: Array<Check>, open_items: Array<OpenItem>, decisions: Array<Decision>, 
+/**
+ * Language the human-readable text is written in: `vi`, `en` or `zh`. A topic that has it
+ * follows the writing rules (long lines and unsourced decisions warn, `affects` is required).
+ */
+language?: string, 
+/**
+ * What happens step by step on screen. Not test steps: a check never carries steps (BR-N10).
+ */
+flows?: Array<Flow>, };

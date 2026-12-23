@@ -71,6 +71,22 @@
 .sd-ev .sd-icon { width: 13px; height: 13px; }
 .sd-group-row { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--sd-panel); border-bottom: 1px solid var(--sd-border); font-weight: 500; font-size: 12px; }
 .sd-group-row .sd-count { margin-left: auto; }
+.sd-prewrap { white-space: pre-line; overflow-wrap: anywhere; }
+.sd-more > summary { cursor: pointer; color: var(--sd-muted); font-size: 11.5px; }
+.sd-more > p { margin: 4px 0 0; font-size: 12.5px; color: var(--sd-fg-2); }
+.sd-quote { margin: 0; padding-left: 8px; border-left: 2px solid var(--sd-border); color: var(--sd-fg-2); font-size: 12.5px; }
+.sd-affects { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.sd-affects li { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; overflow-wrap: anywhere; }
+.sd-flow { margin-bottom: 12px; }
+.sd-flow-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13.5px; }
+.sd-flow-body { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.sd-flow-steps { flex: 1 1 320px; display: grid; gap: 10px; margin: 0; padding-left: 20px; min-width: 0; }
+.sd-flow-steps li > * { display: block; width: fit-content; max-width: 100%; overflow-wrap: anywhere; }
+.sd-flow-steps li.is-broken::marker, .sd-flow-steps li.is-broken > b { color: var(--sd-danger); }
+.sd-flow-chart { flex: 1 1 260px; min-width: 0; }
+.sd-kv-row { display: contents; }
+.sd-run-field { display: grid; gap: 4px; margin-top: 8px; }
+.sd-run-field textarea.sd-input { height: auto; resize: vertical; }
 .sd-oi { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--sd-border); align-items: start; }
 .sd-oi:last-child { border-bottom: 0; }
 .sd-oi-text { display: grid; gap: 5px; min-width: 0; }
@@ -189,6 +205,8 @@
 .sd-attn .sd-ins-stale-body { margin-top: 8px; }
 .sd-topic .sd-lensbar { margin-top: 14px; }
 .sd-lens .sd-count { margin-left: 2px; }
+.sd-lensbar .sd-lens { max-width: 100%; overflow-x: auto; }
+.sd-lens button { flex: none; white-space: nowrap; }
 .sd-col-main > .sd-card { margin-top: 16px; }
 .sd-col-main > .sd-ins-pane { margin-top: 16px; }
 .sd-rail > section + section { margin-top: 4px; }
@@ -197,9 +215,11 @@
 .sd-brief .sd-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-weight: 600; font-size: 12.5px; }
 .sd-brief .sd-card-head > :first-child { flex: none; }
 .sd-brief .sd-card-head .sd-hint { margin-left: auto; font-weight: 400; }
-.sd-brief .sd-ins-lead { margin: 0; font-size: 13.5px; color: var(--sd-fg); }
+.sd-brief .sd-ins-lead { white-space: pre-line; margin: 0; font-size: 13.5px; color: var(--sd-fg); }
 .sd-brief-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; }
-.sd-brief-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.sd-brief-tags { display: flex; gap: 4px; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; }
+.sd-brief-tags .sd-tag { height: auto; max-width: 100%; min-width: 0; flex-shrink: 1; white-space: normal; overflow-wrap: anywhere; }
+.sd-brief .sd-kvs > dd { min-width: 0; }
 .sd-brief .sd-ev { display: flex; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-ct.sd-ct-noqc .sd-cr { grid-template-columns: 26px 86px minmax(200px, 1fr) 44px 112px 160px 64px; cursor: pointer; }
 .sd-ct.sd-ct-noqc .sd-ch { cursor: default; }
@@ -559,8 +579,6 @@
 .sd-thread-foot { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-top: 1px solid var(--sd-border); font-size: 12px; }
 .sd-thread-foot .sd-btn { height: 26px; font-size: 12px; }
 .sd-thread-reply { padding: 8px 12px; border-top: 1px solid var(--sd-border); }
-.sd-title-row { display: flex; align-items: flex-start; gap: 6px; }
-.sd-title-row .sd-drawer-title { flex: 1; min-width: 0; }
 .sd-mr-edit { display: flex; flex-direction: column; gap: 12px; padding: 12px; margin-bottom: 12px; border: 1px solid var(--sd-border-strong); border-radius: 8px; background: var(--sd-surface); }
 .sd-field-label { font-size: 12px; font-weight: 500; color: var(--sd-fg-2); }
 .sd-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }

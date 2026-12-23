@@ -72,6 +72,7 @@ function fakeCore(opts: {
   };
   const groupIssue = { ...issue, iid: 36, project_id: 9, references: { full: "acme/inv#36" } };
   const writes: Array<{ method: string; path: string; fields: Record<string, string> }> = [];
+  const bodies: unknown[] = [];
   const calls: string[] = [];
   const paths: string[] = [];
   const saved: Array<Record<string, unknown>> = [];
@@ -105,7 +106,11 @@ function fakeCore(opts: {
       return [
         { id: 31, name: "build", stage: "build", status: "success", duration: 40, web_url: "" },
         { id: 32, name: "unit", stage: "test", status: "failed", duration: 85, web_url: "" },
+        { id: 33, name: "deploy", stage: "deploy", status: "manual", duration: null, web_url: "" },
       ];
+    if (path === "projects/7/jobs/33/play") return { id: 33, status: "pending" };
+    if (path === "projects/7/jobs/33/trace") return "";
+    if (path === "projects/acme%2Fapp/pipeline") return { ...pipe, id: 13, status: "created" };
     if (path === "projects/7/jobs/32/trace") return "\u001b[32m$ pnpm test\u001b[0m\nFAIL src/cache.test.ts\nexpected 60, got 10";
     if (path.startsWith("groups/acme/issues")) return [groupIssue];
     if (path.startsWith("projects/acme%2Fapp/issues?")) return [issue];
@@ -145,6 +150,7 @@ function fakeCore(opts: {
             return { imported: true, connections: 1, views: 1, notes: [] };
           case "work.cli": {
             if (params.tool !== "glab") throw new CoreError(-32602, "InvalidParams", "tool");
+            if (typeof params.stdin === "string") bodies.push(JSON.parse(params.stdin));
             const out = gitlab(params.args as string[]);
             const output = typeof out === "string" ? out : JSON.stringify(out);
             const path = paths.at(-1) ?? "";
@@ -197,7 +203,7 @@ function fakeCore(opts: {
     locale: () => "en",
     ...(opts.legacy ? { legacyWork: async () => opts.legacy ?? null } : {}),
   };
-  return { host, issue, mr, writes, calls, paths, saved, coverage, gates, ships };
+  return { host, issue, mr, writes, bodies, calls, paths, saved, coverage, gates, ships };
 }
 
 function renderApp(host: HostPort, hash: string) {
@@ -498,6 +504,20 @@ describe("Work view", () => {
     expect(within(mrDrawer).queryByRole("button", { name: /Approve/ })).toBeNull();
   });
 
+  it("closes the merge request editor when scrollIntoView returns a Promise", async () => {
+    Element.prototype.scrollIntoView = vi.fn(() => Promise.resolve()) as unknown as typeof Element.prototype.scrollIntoView;
+    const { host } = fakeCore({ write: true });
+    renderApp(host, "#/v/v2");
+    fireEvent.click(await screen.findByRole("button", { name: /Add cache/ }));
+    const drawer = await screen.findByRole("complementary", { name: "app!5" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Edit" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Cancel" }));
+    // A crash replaces the page, so the drawer would no longer be in the document.
+    expect(drawer.isConnected).toBe(true);
+    expect(within(drawer).getByRole("heading", { name: "Add cache" })).toBeTruthy();
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
   it("moves a card with Alt+→ when the host may write", async () => {
     const { host, writes } = fakeCore({ write: true });
     renderApp(host, "#/v/v1");
@@ -701,6 +721,47 @@ describe("Work view: plugin parity", () => {
     const log = await within(drawer).findByText(/expected 60, got 10/);
     expect(log.textContent).not.toContain("\u001b");
     expect(log.textContent).toContain("$ pnpm test");
+  });
+
+  it("runs a manual job only after a confirmation that names the project, ref and job", async () => {
+    const pipes: View = { ...baseView, id: "v5", name: "CI", kind: "pipelines" };
+    const { host, writes } = fakeCore({ write: true, views: [pipes] });
+    renderApp(host, "#/v/v5?open=7%3A12");
+    const drawer = await screen.findByRole("complementary", { name: "#12" });
+    fireEvent.click(await within(drawer).findByRole("button", { name: /deploy/ }));
+    fireEvent.click(await within(drawer).findByRole("button", { name: "Run job" }));
+    const confirm = within(await screen.findByRole("dialog", { name: "Run this manual job?", hidden: true }));
+    for (const named of ["acme/app", "main", "deploy"]) expect(confirm.getByText(named)).toBeTruthy();
+    expect(writes).toEqual([]);
+    fireEvent.click(confirm.getByRole("button", { name: "Run job", hidden: true }));
+    await waitFor(() => expect(writes).toEqual([{ method: "POST", path: "projects/7/jobs/33/play", fields: {} }]));
+  });
+
+  it("starts a pipeline with the ref and variables typed in the dialog", async () => {
+    const pipes: View = { ...baseView, id: "v5", name: "CI", kind: "pipelines" };
+    const { host, writes, bodies } = fakeCore({ write: true, views: [pipes] });
+    renderApp(host, "#/v/v5");
+    fireEvent.click(await screen.findByRole("button", { name: "Run pipeline" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Run pipeline", hidden: true }));
+    const start = dialog.getByRole("button", { name: "Run pipeline", hidden: true });
+    expect(start).toHaveProperty("disabled", true);
+    fireEvent.change(dialog.getByLabelText("Ref"), { target: { value: "main" } });
+    fireEvent.change(dialog.getByLabelText(/Variables/), { target: { value: "not a variable" } });
+    expect(start).toHaveProperty("disabled", true);
+    fireEvent.change(dialog.getByLabelText(/Variables/), { target: { value: "DEPLOY=staging" } });
+    fireEvent.click(start);
+    await waitFor(() => expect(writes.map((w) => w.path)).toEqual(["projects/acme%2Fapp/pipeline"]));
+    expect(bodies).toEqual([{ ref: "main", variables: [{ key: "DEPLOY", value: "staging" }] }]);
+  });
+
+  it("offers no pipeline action on a read-only host", async () => {
+    const pipes: View = { ...baseView, id: "v5", name: "CI", kind: "pipelines" };
+    const { host } = fakeCore({ write: false, views: [pipes] });
+    renderApp(host, "#/v/v5?open=7%3A12");
+    const drawer = await screen.findByRole("complementary", { name: "#12" });
+    fireEvent.click(await within(drawer).findByRole("button", { name: /deploy/ }));
+    expect(within(drawer).queryByRole("button", { name: /Run job|Retry|Cancel/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run pipeline" })).toBeNull();
   });
 
   it("keeps the scope across layouts and opens the only matching view with Enter", async () => {

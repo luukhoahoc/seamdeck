@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
 use seamdeck_core::context::{self, Selector};
 use seamdeck_core::work::config;
 use seamdeck_core::{
-    accounts, against, codemap, export, gate, ladder, prompt, rpc, scan, schema, verify,
+    accounts, against, codemap, export, gate, ladder, language, prompt, rpc, scan, schema, verify,
 };
 
 /// Exit codes: 0 ok (warnings allowed), 1 validation errors found, 2 usage or environment error.
@@ -632,7 +632,7 @@ fn run_export(selector: Selector, format: &str) -> ExitCode {
         Err(c) => return c,
     };
     let format = export::Format::parse(format).unwrap_or(export::Format::Mr);
-    match export::export(&project, &selector, format) {
+    match export::export(&project, &selector, format, language::saved()) {
         Ok(text) => {
             print!("{text}");
             ExitCode::SUCCESS
@@ -658,6 +658,7 @@ fn run_prompt(
         title,
         branch,
         mode: gate::Mode::parse(mode).unwrap_or(gate::Mode::Full),
+        language: language::saved(),
     };
     match prompt::ship(&project, &input) {
         Ok((text, _)) => {

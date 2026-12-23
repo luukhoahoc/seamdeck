@@ -7,6 +7,7 @@ use std::process::Command;
 use seamdeck_core::context::Selector;
 use seamdeck_core::export::{self, Format};
 use seamdeck_core::gate::{self, Facts, Mode, Request};
+use seamdeck_core::language::Language;
 use seamdeck_core::prompt::{self, ShipInput};
 use serde_json::{Value, json};
 
@@ -318,7 +319,7 @@ fn rl() -> Selector {
 
 #[test]
 fn export_mr_has_the_eight_columns_in_order_and_leaves_retired_checks_out() {
-    let md = export::export(&demo(), &rl(), Format::Mr).unwrap();
+    let md = export::export(&demo(), &rl(), Format::Mr, None).unwrap();
     let lines: Vec<&str> = md.lines().collect();
     assert_eq!(lines[0], "**Checks · RL** (demo#12)");
     assert_eq!(
@@ -350,39 +351,74 @@ fn export_mr_has_the_eight_columns_in_order_and_leaves_retired_checks_out() {
 
 #[test]
 fn export_csv_has_a_bom_crlf_and_quotes_what_needs_it() {
-    let csv = export::export(&demo(), &rl(), Format::Csv).unwrap();
+    let csv = export::export(&demo(), &rl(), Format::Csv, None).unwrap();
     assert!(csv.starts_with("\u{feff}ID,Check,Layer,How,Dev,Dev evidence,QC,QC evidence\r\n"));
     assert_eq!(csv.matches("\r\n").count(), 7, "header + 6 live checks");
     let doc = json!({"topic": "Q", "checks": [{"id": "CHK-Q-01", "text": "a, \"b\" | c\nd",
         "layer": "fe", "how": "UI", "status": "not_verified", "evidence": []}]});
-    let csv = export::render(&doc, Format::Csv);
+    let csv = export::render(&doc, Format::Csv, None);
     assert!(
         csv.contains("CHK-Q-01,\"a, \"\"b\"\" | c\nd\",fe"),
         "{csv:?}"
     );
-    let md = export::render(&doc, Format::Mr);
+    let md = export::render(&doc, Format::Mr, None);
     assert!(md.contains("| CHK-Q-01 | a, \"b\" \\| c d | fe |"), "{md}");
 }
 
 #[test]
 fn export_needs_exactly_one_topic() {
-    let e = export::export(
-        &demo(),
-        &Selector {
-            topic: Some("ZZ".into()),
-            ..Selector::default()
-        },
-        Format::Mr,
-    )
-    .unwrap_err()
-    .to_string();
+    let unknown = Selector {
+        topic: Some("ZZ".into()),
+        ..Selector::default()
+    };
+    let e = export::export(&demo(), &unknown, Format::Mr, None)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("ZZ"), "{e}");
+}
+
+#[test]
+fn affected_places_block_until_carried_through_and_related_decisions_warn() {
+    let f = Facts {
+        decisions: vec![
+            json!({"id": "D-01", "decision": "a", "affects": [{"place": "Order report", "status": "todo"}]}),
+            json!({"id": "D-02", "decision": "b"}),
+        ],
+        affects_required: true,
+        related: vec![json!({"topic": "NW", "id": "D-03", "decision": "c"})],
+        ..Facts::default()
+    };
+    let full = gate::evaluate(&f, Mode::Full);
+    assert_eq!(
+        rules(&full, "violations"),
+        ["affects.todo D-01", "affects.undeclared D-02"]
+    );
+    assert_eq!(
+        rules(&full, "warnings"),
+        ["related.decision", "coverage.unknown"]
+    );
+    assert_eq!(gate::evaluate(&f, Mode::Lite)["ok"], true);
+
+    // A topic written before the writing language existed need not declare anything.
+    let old = Facts {
+        decisions: vec![json!({"id": "D-02", "decision": "b"})],
+        ..Facts::default()
+    };
+    assert_eq!(gate::evaluate(&old, Mode::Full)["ok"], true);
+}
+
+#[test]
+fn export_speaks_the_language_of_the_reader() {
+    let md = export::export(&demo(), &rl(), Format::Mr, Some(Language::Vi)).unwrap();
+    assert!(md.starts_with("**Mục kiểm · RL**"), "{md}");
+    assert!(md.contains("| ID | Cần đúng | Tầng | Cách kiểm |"), "{md}");
 }
 
 // ---- ship prompt (P2j) ----
 
 fn ship(reference: &str) -> ShipInput {
     ShipInput {
+        language: None,
         reference: reference.into(),
         url: Some("https://git.example.com/app/-/issues/12".into()),
         title: Some("Login rate limit".into()),

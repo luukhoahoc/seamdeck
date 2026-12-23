@@ -2463,6 +2463,7 @@ select.sd-input {
 
 /* ── Work: list + detail (beside, or the full page) ────────────────────── */
 .sd-work {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -2476,15 +2477,13 @@ select.sd-input {
 .sd-work[data-detail] .sd-drawer-scrim {
   display: none;
 }
+/* The drawer lies over the list, so the list keeps its own width and stays clickable. */
 .sd-work[data-detail] .sd-drawer {
-  position: relative;
-  z-index: 1;
-  top: auto;
-  right: auto;
-  bottom: auto;
-  width: var(--sd-drawer-w, min(560px, 48%));
-  flex: none;
-  box-shadow: none;
+  position: absolute;
+  /* Above the list's sticky headers, below the toolbar's popovers (.sd-pop). */
+  z-index: 20;
+  width: var(--sd-drawer-w, clamp(360px, calc(100% - 200px), 560px));
+  max-width: 100%;
   border-left: 1px solid var(--sd-border);
   animation: none;
 }
@@ -2492,9 +2491,9 @@ select.sd-input {
   display: none;
 }
 .sd-work[data-detail="full"] .sd-drawer {
-  flex: 1;
-  width: auto;
+  width: 100%;
   border-left: 0;
+  box-shadow: none;
 }
 .sd-drawer[data-expanded] .sd-drawer-inner {
   max-width: 860px;
@@ -3535,9 +3534,7 @@ select.sd-input {
   display: block;
 }
 .sd-app[data-narrow] .sd-work[data-detail] .sd-drawer {
-  position: absolute;
   z-index: 40;
-  inset: 0 0 0 auto;
   width: 100%;
 }
 .sd-app[data-narrow] .sd-work[data-detail="full"] .sd-pane {

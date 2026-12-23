@@ -15,7 +15,7 @@ The exact shape is the JSON Schema `schema/insight.schema.json` (generated, do n
 ## With the seamdeck MCP server
 
 If the tools `seamdeck_map`, `seamdeck_context`, `seamdeck_record_decision`, `seamdeck_record_check`,
-`seamdeck_record_open_item` and `seamdeck_gate` are available, prefer them over editing the file by hand. Call
+`seamdeck_record_open_item`, `seamdeck_record_affect` and `seamdeck_gate` are available, prefer them over editing the file by hand. Call
 `seamdeck_map` before you list folders or grep to find your way: it gives the modules, entry
 files, where tests and docs live, in a few hundred tokens; pass `module` for one module's files.
 `docs/insights/base.json` and `MAP.md` are written by `seamdeck init`; do not edit them by hand
@@ -53,6 +53,33 @@ preferences out of insight files; they belong to your own memory.
 }
 ```
 
+## Writing for people (language, flows, affects)
+
+`seamdeck_context` returns `language` and `writing`: write every human-readable field in that
+language and set `language` (`vi`, `en` or `zh`) on a topic you create. Readers are developers and
+their agents.
+
+- Short sentences. Line 1 is the conclusion or the question; details go on the following lines.
+- `how`: 2 to 5 numbered lines (`\n` between them).
+- A business decision needs a link in `sources`, or the person's exact words in `quote`.
+- `affects` lists every other place the decision touches. Search every reader and writer of the same
+  data or component before you write it. `synced` names the check, `not_affected` gives the reason,
+  `todo` blocks the gate. `[]` means you searched and found nothing. Use `seamdeck_record_affect`.
+- `flows` show what happens step by step on screen. A feature has a `main` flow and `error` flows.
+  A bug has a `broken` flow (`"broken": true` on the failing step) and a `fixed` flow.
+
+```json
+"language": "vi",
+"flows": [{ "title": "Tạo đơn hàng", "kind": "main", "steps": [
+  { "screen": "Danh sách đơn hàng", "action": "Bấm Thêm đơn", "result": "Mở form tạo đơn" } ] }],
+"decisions": [{ "id": "D-01", "decision": "...", "why": "...", "quote": "...", "at": "2026-12-07",
+  "by": { "kind": "human", "name": "PO" },
+  "affects": [{ "place": "Báo cáo đơn hàng", "status": "todo", "paths": ["src/reports/**"] }] }]
+```
+
+`seamdeck_context` also returns `related_decisions`: decisions of other topics about the files you
+pass in `files` (default: what the branch changed). Read them before you change those files.
+
 ## Charts
 
 Numbers, trends and quick pictures live in `charts/`, not only in prose:
@@ -70,7 +97,7 @@ Numbers, trends and quick pictures live in `charts/`, not only in prose:
 2. **Edit, do not rewrite.** Open the existing file, change what the work changed, keep every
    other check as it is. New checks get the next free number.
 3. **One check = one thing provable pass/fail**, usually one per acceptance criterion. No steps,
-   no preconditions, no test-case scripts. Repeatable checks point at the automated test in `automated`.
+   no preconditions, no test-case scripts (screen behaviour belongs in `flows`). Repeatable checks point at the automated test in `automated`.
 4. **`status`** is `not_verified` (default), `pass` or `fail`. `pass`/`fail` require all of:
    at least one `evidence` URL (http/https), `checked_at` (RFC 3339 date-time or `YYYY-MM-DD`), `by.kind` (`agent` or `human`).
    A result inferred only from reading code is not `pass`.

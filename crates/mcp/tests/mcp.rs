@@ -518,6 +518,7 @@ fn protocol_basics() {
         [
             "seamdeck_context",
             "seamdeck_record_decision",
+            "seamdeck_record_affect",
             "seamdeck_record_check",
             "seamdeck_record_open_item",
             "seamdeck_map",

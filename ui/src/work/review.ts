@@ -1,8 +1,8 @@
 /**
  * Merge requests and pipelines: GitLab here, GitHub pull requests and Actions in reviewGithub.ts
  * (same shapes). Writes (comment, approve, merge, retry) are pinned to the
- * HEAD the user saw (`sha`), so a push in between makes GitLab refuse (BR-W05). No auto-merge, no
- * cancel. Ported from the omp fork's work-review.js.
+ * HEAD the user saw (`sha`), so a push in between makes GitLab refuse (BR-W05). No auto-merge.
+ * Ported from the omp fork's work-review.js.
  */
 import { type Thread, gitlabReq as req, jsonReq, parseDiscussions } from "./issues";
 import { graphql } from "./reactions";
@@ -113,6 +113,22 @@ export type Verdict = "comment" | "approve" | "changes";
 /** "Draft: x", "[Draft] x", "(Draft) x" → "x" (GitLab keeps draft in the title). */
 export const undraft = (title: string) => title.replace(/^\s*(?:\[draft\]|\(draft\)|draft:)\s*/i, "");
 
+export interface Variable {
+  key: string;
+  value: string;
+}
+
+export type JobAction = "play" | "retry" | "cancel";
+
+/** Starting and stopping CI. GitLab only: GitHub keeps retry alone for now. */
+export interface PipelineControl {
+  /** A new pipeline on a branch or tag of the view's project. */
+  run(ref: string, variables: Variable[]): Promise<Pipeline>;
+  runForMr(m: Mr): Promise<Pipeline>;
+  cancel(id: string): Promise<Pipeline>;
+  job(pipelineId: string, jobId: number, action: JobAction): Promise<void>;
+}
+
 /** What the list and the drawers ask a tracker for (GitLab, GitHub). */
 export interface ReviewClient {
   /** Edit after a re-read: a newer server copy throws MrConflict and nothing is written. */
@@ -138,6 +154,7 @@ export interface ReviewClient {
   notes(id: string): Promise<Thread[]>;
   jobs(id: string): Promise<Job[]>;
   retry(id: string): Promise<Pipeline>;
+  ci?: PipelineControl;
   /** Changed files, GitLab-shaped: old_path, new_path, diff (unified), new/deleted/renamed_file. */
   diffs(id: string): Promise<Raw[]>;
   /** Commits, GitLab-shaped: id, short_id, title, author_name, authored_date, web_url. */
@@ -348,6 +365,14 @@ function gitlabReview(t: Target, run: Run): ReviewClient {
       parseDiscussions(await get(req(t, "GET", `${mrPath(id)}/discussions?per_page=100`))),
     jobs: async (id: string) => (await get<Raw[]>(req(t, "GET", `${pipePath(id)}/jobs?per_page=100`))).map(parseJob),
     retry: async (id: string) => parsePipe(await get(req(t, "POST", `${pipePath(id)}/retry`))),
+    ci: {
+      run: async (ref, variables) =>
+        parsePipe(await get(jsonReq(t, "POST", `projects/${enc(t.project)}/pipeline`, { ref, variables }))),
+      runForMr: async (m) => parsePipe(await get(req(t, "POST", `${mrPath(m.id)}/pipelines`))),
+      cancel: async (id) => parsePipe(await get(req(t, "POST", `${pipePath(id)}/cancel`))),
+      job: async (pipelineId, jobId, action) =>
+        void (await get(req(t, "POST", `projects/${pipelineId.split(":")[0]}/jobs/${jobId}/${action}`))),
+    },
     /** Changed files with their unified diff; `/changes` on GitLab before 15.7. Read only. */
     async diffs(id: string): Promise<Raw[]> {
       try {

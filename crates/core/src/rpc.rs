@@ -13,6 +13,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 
 use crate::context::Selector;
+use crate::language::{self, Language};
 use crate::work::config::{self, WorkConfig};
 use crate::work::guard::{Auth, HttpRequest};
 use crate::work::{WorkError, list_cache, transport};
@@ -80,7 +81,7 @@ impl From<WorkError> for RpcError {
     }
 }
 
-pub const METHODS: [&str; 26] = [
+pub const METHODS: [&str; 27] = [
     "ping",
     "os.notify",
     "os.copy",
@@ -107,6 +108,7 @@ pub const METHODS: [&str; 26] = [
     "insight.gate",
     "insight.export",
     "insight.shipPrompt",
+    "insight.language",
 ];
 
 pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, RpcError> {
@@ -411,7 +413,8 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
         "insight.export" => {
             let format = export::Format::parse(opt_str(params, "format")?.unwrap_or("mr"))
                 .ok_or_else(|| RpcError::params("format must be mr or csv"))?;
-            let text = export::export(&project(params)?, &selector(params)?, format)?;
+            let language = language::load(&ctx.config_path);
+            let text = export::export(&project(params)?, &selector(params)?, format, language)?;
             Ok(json!({"text": text}))
         }
         "insight.shipPrompt" => {
@@ -425,9 +428,24 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                     title: opt_str(params, "title")?.map(str::to_owned),
                     branch: opt_str(params, "branch")?.map(str::to_owned),
                     mode,
+                    language: language::load(&ctx.config_path),
                 },
             )?;
             Ok(json!({"text": text, "topic": topic}))
+        }
+        "insight.language" => {
+            // The language Insight is written in; `language: null` follows the chat.
+            if let Some(value) = params.get("language") {
+                let language =
+                    match value {
+                        Value::Null => None,
+                        v => Some(v.as_str().and_then(Language::parse).ok_or_else(|| {
+                            RpcError::params("language must be vi, en, zh or null")
+                        })?),
+                    };
+                language::save(&ctx.config_path, language).map_err(RpcError::config)?;
+            }
+            Ok(json!({"language": language::load(&ctx.config_path)}))
         }
         "insight.delete" => {
             let allowed = load(ctx)?.host(&ctx.host).insight_delete;

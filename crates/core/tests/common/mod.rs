@@ -66,7 +66,8 @@ pub fn full() -> Value {
         }],
         "decisions": [{
             "id": "D-01", "decision": "d", "why": "w", "by": actor, "at": "2026-12-07",
-            "supersedes": "D-00", "sources": ["https://example.com/d"]
+            "supersedes": "D-00", "sources": ["https://example.com/d"], "quote": "q",
+            "affects": [{"place": "p", "status": "todo"}]
         }]
     })
 }

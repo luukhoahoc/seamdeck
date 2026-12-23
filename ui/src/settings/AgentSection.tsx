@@ -9,6 +9,7 @@ const TOOLS = [
   { name: "seamdeck_context", key: "agent.tool.context", writes: false },
   { name: "seamdeck_record_decision", key: "agent.tool.decision", writes: true },
   { name: "seamdeck_record_check", key: "agent.tool.check", writes: true },
+  { name: "seamdeck_record_affect", key: "agent.tool.affect", writes: true },
 ] as const;
 
 /** Each harness keeps MCP servers in its own file and format, so the snippet is per harness. */

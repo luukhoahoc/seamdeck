@@ -13,7 +13,9 @@ use serde_json::Value;
 use url::Url;
 
 use crate::diagnostic::Diagnostic;
-use crate::model::{Check, Insight, OpenItemStatus, SUPPORTED_VERSION, Status};
+use crate::model::{
+    Affect, AffectStatus, Check, Insight, OpenItemStatus, SUPPORTED_VERSION, Status,
+};
 
 /// `^[A-Z][A-Z0-9]{1,5}$`
 pub fn is_topic_id(s: &str) -> bool {
@@ -48,12 +50,11 @@ pub fn validate_source(file: &Path, src: &str) -> Result<Parsed, Vec<Diagnostic>
         insight,
         mut warnings,
     } = parse_source(file, src)?;
-    let found = validate_insight(file, &insight);
-    if found.is_empty() {
-        Ok(Parsed { insight, warnings })
-    } else {
-        warnings.extend(found);
+    warnings.extend(validate_insight(file, &insight));
+    if warnings.iter().any(Diagnostic::is_error) {
         Err(warnings)
+    } else {
+        Ok(Parsed { insight, warnings })
     }
 }
 
@@ -374,8 +375,123 @@ pub fn validate_insight(file: &Path, doc: &Insight) -> Vec<Diagnostic> {
                 ),
             );
         }
+        for (j, a) in dec.affects.iter().flatten().enumerate() {
+            validate_affect(a, &format!("/decisions/{i}/affects/{j}"), &known, &mut push);
+        }
+    }
+    for (i, flow) in doc.flows.iter().flatten().enumerate() {
+        if flow.title.trim().is_empty() || flow.steps.is_empty() {
+            push(
+                format!("/flows/{i}"),
+                "flow",
+                "a flow needs a title and at least one step".into(),
+            );
+        }
+        for (j, step) in flow.steps.iter().enumerate() {
+            if step.image.as_deref().is_some_and(|u| !is_http_url(u)) {
+                push(
+                    format!("/flows/{i}/steps/{j}/image"),
+                    "flow",
+                    "image must be an http(s) URL".into(),
+                );
+            }
+        }
+    }
+    if doc.language.is_some() {
+        d.extend(writing_warnings(file, doc));
     }
     d
+}
+
+fn validate_affect(
+    a: &Affect,
+    at: &str,
+    checks: &HashMap<&str, &Check>,
+    push: &mut impl FnMut(String, &'static str, String),
+) {
+    if a.place.trim().is_empty() {
+        push(
+            format!("{at}/place"),
+            "affects",
+            "place must not be empty".into(),
+        );
+    }
+    if a.status == AffectStatus::Synced
+        && !a.check.as_deref().is_some_and(|c| checks.contains_key(c))
+    {
+        push(
+            format!("{at}/check"),
+            "affects",
+            format!("`{}` is synced but names no check of this topic", a.place),
+        );
+    }
+    if a.status == AffectStatus::NotAffected
+        && a.reason.as_deref().is_none_or(|r| r.trim().is_empty())
+    {
+        push(
+            format!("{at}/reason"),
+            "affects",
+            format!("`{}` is not_affected but gives no reason", a.place),
+        );
+    }
+    for (k, g) in a.paths.iter().flatten().enumerate() {
+        if let Some(why) = covers_glob_error(g) {
+            push(format!("{at}/paths/{k}"), "BR-S01", format!("`{g}`: {why}"));
+        }
+    }
+}
+
+/// Longest line a person reads comfortably in the panel.
+const MAX_TEXT_LINE: usize = 200;
+
+/// Advice for topics that declare a `language`; older topics are left as they are.
+fn writing_warnings(file: &Path, doc: &Insight) -> Vec<Diagnostic> {
+    let mut texts: Vec<(String, &str)> = vec![("/brief/goal".into(), &doc.brief.goal)];
+    for (i, c) in doc.checks.iter().enumerate() {
+        texts.push((format!("/checks/{i}/text"), &c.text));
+        texts.push((format!("/checks/{i}/how"), &c.how));
+    }
+    for (i, o) in doc.open_items.iter().enumerate() {
+        texts.push((format!("/open_items/{i}/text"), &o.text));
+        if let Some(r) = &o.resolution {
+            texts.push((format!("/open_items/{i}/resolution"), r));
+        }
+    }
+    for (i, dec) in doc.decisions.iter().enumerate() {
+        texts.push((format!("/decisions/{i}/decision"), &dec.decision));
+        texts.push((format!("/decisions/{i}/why"), &dec.why));
+    }
+    for (i, flow) in doc.flows.iter().flatten().enumerate() {
+        for (j, step) in flow.steps.iter().enumerate() {
+            texts.push((format!("/flows/{i}/steps/{j}/action"), &step.action));
+            texts.push((format!("/flows/{i}/steps/{j}/result"), &step.result));
+        }
+    }
+    let long = texts
+        .into_iter()
+        .filter(|(_, t)| t.lines().any(|l| l.chars().count() > MAX_TEXT_LINE))
+        .map(|(ptr, _)| {
+            Diagnostic::warning(
+                file,
+                ptr,
+                "writing.long-line",
+                format!("a line is over {MAX_TEXT_LINE} characters; split it into short lines"),
+            )
+        });
+    let unsourced = doc
+        .decisions
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.sources.as_ref().is_none_or(Vec::is_empty) && d.quote.is_none())
+        .map(|(i, d)| {
+            Diagnostic::warning(
+                file,
+                format!("/decisions/{i}"),
+                "writing.unsourced",
+                format!("`{}` has no link in `sources` and no `quote`", d.id),
+            )
+        });
+    long.chain(unsourced).collect()
 }
 
 fn validate_check(c: &Check, i: usize, push: &mut impl FnMut(String, &'static str, String)) {

@@ -232,7 +232,7 @@ stateDiagram-v2
 | Move cột, sửa title/label/body, close/reopen | ✗ | ✓ | re-read trước khi lưu (BR-W06) |
 | Xem cảm xúc / thả, bỏ cảm xúc; đính kèm ảnh vào comment | ✓ / ✗ | ✓ | BR-W09, BR-W10 |
 | Comment, approve/revoke | ✗ | ✓ | |
-| Retry pipeline | ✗ | ✓ | cancel thì vẫn mở browser |
+| Chạy, retry, hủy pipeline và job (kể cả job thủ công) | ✗ | ✓ + confirm | xác nhận ghi rõ dự án, ref, job. GitLab; GitHub mới có retry. Không có MCP tool |
 | Merge | ✗ | ✓ + confirm | sha guard, chỉ khi GitLab báo mergeable |
 | Xem Insight | ✓ | ✓ | |
 | Xoá file Insight | ✗ | chỉ khi `insight.delete` bật | |

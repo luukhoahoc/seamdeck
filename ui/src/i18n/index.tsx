@@ -47,6 +47,14 @@ export function I18nProvider({ locale, children }: { locale: string; children: R
   return <I18nContext.Provider value={t}>{children}</I18nContext.Provider>;
 }
 
+/**
+ * A `t` for one part of the page (Insight has its own language). The app's date locale stays as it
+ * is, so dates in that part format with `INTL[t.locale]`.
+ */
+export function TranslateProvider({ t, children }: { t: Translate; children: ReactNode }) {
+  return <I18nContext.Provider value={t}>{children}</I18nContext.Provider>;
+}
+
 /** Follows the host app's language, also when the user switches it while seamdeck is open. */
 export function HostI18nProvider({
   host,

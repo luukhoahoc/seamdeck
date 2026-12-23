@@ -30,6 +30,45 @@
       ],
       "type": "string"
     },
+    "Affect": {
+      "description": "A place a decision touches: a screen, a module, a consumer of the same data.",
+      "properties": {
+        "check": {
+          "description": "The check that proves it is in sync. Required when `synced`.",
+          "type": "string"
+        },
+        "paths": {
+          "description": "Repo-relative globs of the place; an agent touching them is shown this decision.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "place": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "Required when `not_affected`.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/AffectStatus"
+        }
+      },
+      "required": [
+        "place",
+        "status"
+      ],
+      "type": "object"
+    },
+    "AffectStatus": {
+      "enum": [
+        "synced",
+        "todo",
+        "not_affected"
+      ],
+      "type": "string"
+    },
     "Brief": {
       "description": "What the agent understood about the job. Keep it to about one screen.",
       "properties": {
@@ -144,6 +183,13 @@
     "Decision": {
       "description": "An agreed decision. Append-only: to change one, add a new decision with `supersedes` (BR-N07).",
       "properties": {
+        "affects": {
+          "description": "Every other place this decision touches. Absent: not searched. Empty: searched, none.",
+          "items": {
+            "$ref": "#/$defs/Affect"
+          },
+          "type": "array"
+        },
         "at": {
           "anyOf": [
             {
@@ -164,6 +210,10 @@
           "type": "string"
         },
         "id": {
+          "type": "string"
+        },
+        "quote": {
+          "description": "The exact words of the person who decided, when there is no link.",
           "type": "string"
         },
         "sources": {
@@ -189,6 +239,38 @@
         "at"
       ],
       "type": "object"
+    },
+    "Flow": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FlowKind",
+          "description": "`main` and `error` branches of a feature; a bug is `broken` (now) and `fixed` (after)."
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "kind",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "FlowKind": {
+      "enum": [
+        "main",
+        "error",
+        "broken",
+        "fixed"
+      ],
+      "type": "string"
     },
     "Layer": {
       "enum": [
@@ -263,6 +345,33 @@
         "fail"
       ],
       "type": "string"
+    },
+    "Step": {
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "broken": {
+          "description": "The step where a `broken` flow goes wrong.",
+          "type": "boolean"
+        },
+        "image": {
+          "description": "Screenshot link (http/https).",
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "screen": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "screen",
+        "action",
+        "result"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -282,6 +391,17 @@
         "$ref": "#/$defs/Decision"
       },
       "type": "array"
+    },
+    "flows": {
+      "description": "What happens step by step on screen. Not test steps: a check never carries steps (BR-N10).",
+      "items": {
+        "$ref": "#/$defs/Flow"
+      },
+      "type": "array"
+    },
+    "language": {
+      "description": "Language the human-readable text is written in: `vi`, `en` or `zh`. A topic that has it\nfollows the writing rules (long lines and unsourced decisions warn, `affects` is required).",
+      "type": "string"
     },
     "open_items": {
       "items": {

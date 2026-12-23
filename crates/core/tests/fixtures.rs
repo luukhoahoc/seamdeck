@@ -289,7 +289,7 @@ fn optional_fields_are_exactly_the_ones_the_schema_says_and_null_fails_both_s9()
             }
         }
     }
-    assert_eq!(checked, 4 + 6 + 3 + 2 + 2 + 3);
+    assert_eq!(checked, 4 + 6 + 3 + 2 + 4 + 3);
 }
 
 #[test]

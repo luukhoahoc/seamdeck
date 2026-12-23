@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { copyThen } from "../host/clipboard";
 import { useHost } from "../host/context";
 import { useHand } from "../kit/hand";
-import { useT } from "../i18n";
+import { TranslateProvider, useT } from "../i18n";
+import { useInsightT } from "./language";
 import { useNotify } from "../kit/overlay";
 import { CheckRow, topicTitle, useProject } from "./InsightPage";
 import { type GateIssue, type GateResult, type TopicFile, checklist, count, insightApi, live, loadEnvs, reportMarkdown, shortSha, shown, staleAgainst, verifyPrompt } from "./model";
@@ -20,7 +21,6 @@ export function InsightForRef(props: {
   /** Changed files of the MR; when given, the block says which of them no check covers. */
   files?: () => Promise<string[]>;
 }) {
-  const t = useT();
   const host = useHost();
   const notify = useNotify();
   const hand = useHand();
@@ -29,6 +29,7 @@ export function InsightForRef(props: {
   const [topics, setTopics] = useState<TopicFile[] | null>(null);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const t = useInsightT(topics?.[0]?.insight.language);
   const key = props.refs.join("|");
 
   useEffect(() => {
@@ -81,9 +82,11 @@ export function InsightForRef(props: {
     // No topic names this MR: the gate still says why, quietly (never red).
     if (!loadFiles || !gate) return null;
     return (
-      <section className="sd-section sd-ins-ref" aria-label={t("ins.forRef")}>
-        <GateStrip g={gate} onExport={null} />
-      </section>
+      <TranslateProvider t={t}>
+        <section className="sd-section sd-ins-ref" aria-label={t("ins.forRef")}>
+          <GateStrip g={gate} onExport={null} />
+        </section>
+      </TranslateProvider>
     );
   }
   const topic = topics[0] as TopicFile;
@@ -105,6 +108,7 @@ export function InsightForRef(props: {
   const shownRows = all ? sorted : sorted.slice(0, 6);
 
   return (
+    <TranslateProvider t={t}>
     <section className="sd-section sd-ins-ref" aria-label={t("ins.forRef")}>
       <h3 className="sd-section-title">
         <BookOpen className="sd-icon sd-muted" />
@@ -166,11 +170,11 @@ export function InsightForRef(props: {
               {t("ins.askVerify", { n: todo.length })}
             </button>
           ) : null}
-          <button type="button" className="sd-btn" onClick={() => void copy(reportMarkdown(topic.insight.topic, sorted, { heading: `### QC report: ${title} (${label})`, commit: head, env: env?.name }))}>
+          <button type="button" className="sd-btn" onClick={() => void copy(reportMarkdown(topic.insight.topic, sorted, { heading: `### ${t("report.title")}: ${title} (${label})`, commit: head, env: env?.name, t }))}>
             <FileText className="sd-icon" />
             {t("ins.copyQc")}
           </button>
-          <button type="button" className="sd-btn" onClick={() => void copy(checklist(topic.insight.topic, sorted, `### QC checklist: ${title} (${label})`))}>
+          <button type="button" className="sd-btn" onClick={() => void copy(checklist(topic.insight.topic, sorted, `### ${t("report.qcChecklist")}: ${title} (${label})`, t))}>
             <ListChecks className="sd-icon" />
             {t("ins.copyChecklistShort")}
           </button>
@@ -182,6 +186,7 @@ export function InsightForRef(props: {
         {topics.length > 1 ? <p className="sd-muted">{t("ins.alsoTopics", { topics: topics.slice(1).map(topicTitle).join(", ") })}</p> : null}
       </div>
     </section>
+    </TranslateProvider>
   );
 }
 

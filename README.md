@@ -158,6 +158,7 @@ Ask the agent to call `seamdeck_map` before exploring and `seamdeck_context` whe
 
 - `seamdeck_record_decision` captures a choice and its rationale.
 - `seamdeck_record_check` records what passed or failed, with evidence and a commit.
+- `seamdeck_record_affect` updates one place a decision touches, once it is in sync or ruled out.
 - `seamdeck_record_open_item` leaves a question for a person.
 - `seamdeck_gate` checks the branch before the agent reports completion.
 

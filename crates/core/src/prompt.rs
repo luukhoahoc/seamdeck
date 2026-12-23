@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::gate::Mode;
 use crate::insight;
+use crate::language::{self, Language};
 use crate::work::WorkError;
 
 #[derive(Debug, Clone)]
@@ -17,6 +18,8 @@ pub struct ShipInput {
     /// Branch to work on; the agent picks one when empty.
     pub branch: Option<String>,
     pub mode: Mode,
+    /// The saved writing language; the prompt itself stays English.
+    pub language: Option<Language>,
 }
 
 fn mode_name(m: Mode) -> &'static str {
@@ -82,6 +85,17 @@ pub fn ship(project: &Path, input: &ShipInput) -> Result<(String, Option<String>
         ),
     };
     let topic_arg = topic.as_deref().unwrap_or("<topic>");
+    // A topic already written in one language stays in it.
+    let written = found["topics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|t| Language::parse(t["insight"]["language"].as_str()?));
+    let writing = format!(
+        "{} {}",
+        language::language_line(written.or(input.language)),
+        language::WRITING_RULES
+    );
     Ok((
         format!(
             "{head}
@@ -95,7 +109,9 @@ pub fn ship(project: &Path, input: &ShipInput) -> Result<(String, Option<String>
 5. Run `seamdeck_gate` (mode {mode}, ref \"{reference}\"), or `seamdeck gate --ref {reference} --mode {mode}`. Fix every violation and run it again until `ok` is true. Do not say you are done before that.
 6. For the MR description: name {reference}, and paste the table from `seamdeck export --topic {topic_arg} --format mr`.
 
-Do not push, merge, or post anything to the tracker unless I ask."
+Do not push, merge, or post anything to the tracker unless I ask.
+
+{writing}"
         ),
         topic,
     ))

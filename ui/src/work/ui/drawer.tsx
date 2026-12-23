@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Copy, ExternalLink, ImagePlus, Link, Maximize2, MessageSquarePlus, Minimize2, Smile, X, Rocket } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, ExternalLink, ImagePlus, Link, Maximize2, MessageSquarePlus, Minimize2, Pencil, Smile, X, Rocket } from "lucide-react";
 import { copyThen } from "../../host/clipboard";
 import { type ReactNode, createContext, useContext, useEffect, useState, type RefObject, useLayoutEffect, useRef } from "react";
 import { useHost } from "../../host/context";
@@ -116,6 +116,8 @@ export function DrawerShell(props: {
   crumb?: ReactNode;
   /** P2j: a brief for the agent to ship this item; it goes in the composer and is never sent (BR-X04). */
   ship?: () => Promise<string>;
+  /** Opens the item's editor; left out when the item cannot be edited or is being edited. */
+  edit?: { label: string; onClick: () => void };
 }) {
   const t = useT();
   const host = useHost();
@@ -174,6 +176,11 @@ export function DrawerShell(props: {
         >
           {host.addToChat ? <MessageSquarePlus className="sd-icon" /> : <Copy className="sd-icon" />}
         </button>
+        {props.edit ? (
+          <button type="button" className="sd-btn sd-btn-ghost sd-btn-icon" title={props.edit.label} aria-label={props.edit.label} onClick={props.edit.onClick}>
+            <Pencil className="sd-icon" />
+          </button>
+        ) : null}
         {props.item.url ? (
           <button
             type="button"

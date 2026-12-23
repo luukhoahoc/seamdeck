@@ -67,11 +67,10 @@ export function counts(values: string[][], skip: string[] = []): Array<[string, 
 }
 
 /** "3m", "5h", "2d", "4w" or a date: compact relative time like GitHub and Linear lists. */
-export function ago(iso: string, now = Date.now()): string {
+export function ago(iso: string, now = Date.now(), loc = uiLocale()): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return "";
   const s = Math.max(0, Math.round((now - t) / 1000));
-  const loc = uiLocale();
   const n = (v: number, unit: string) => new Intl.NumberFormat(loc, { style: "unit", unit, unitDisplay: "narrow" }).format(v);
   // en "3m"/"5h", vi "3 phút", zh "3分钟": the UI's language, not the browser's.
   if (s < 60) return new Intl.RelativeTimeFormat(loc, { numeric: "auto" }).format(0, "second");
@@ -82,5 +81,5 @@ export function ago(iso: string, now = Date.now()): string {
   // A date this year needs no year: shorter, and the column stays aligned.
   const d = new Date(t);
   const year = d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" as const };
-  return d.toLocaleDateString(uiLocale(), { day: "numeric", month: "short", ...year });
+  return d.toLocaleDateString(loc, { day: "numeric", month: "short", ...year });
 }

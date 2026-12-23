@@ -116,6 +116,12 @@ pub struct Facts {
     /// Errors from `validate --against <base>` (check ids that disappeared).
     pub removed: Vec<String>,
     pub description: Option<String>,
+    /// Decisions in force of the topic.
+    pub decisions: Vec<Value>,
+    /// The topic declares a `language`, so every decision must list what it affects.
+    pub affects_required: bool,
+    /// Decisions of other topics about the changed files.
+    pub related: Vec<Value>,
 }
 
 fn rule(rule: &str, message: String, fix: String, ids: &[&str]) -> Value {
@@ -126,7 +132,7 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 
-fn globs(patterns: &[String]) -> GlobSet {
+pub(crate) fn globs(patterns: &[String]) -> GlobSet {
     let mut b = GlobSetBuilder::new();
     for p in patterns {
         if let Ok(g) = Glob::new(p) {
@@ -137,6 +143,71 @@ fn globs(patterns: &[String]) -> GlobSet {
 }
 
 /// The verdict. `ok` is false when there is at least one violation; warnings never block.
+/// A decision must be carried through to every place it affects, and other topics' decisions
+/// about the same files are pointed out.
+fn affect_rules(f: &Facts, full: bool, bad: &mut Vec<Value>, warn: &mut Vec<Value>) {
+    let mut found = Vec::new();
+    for d in &f.decisions {
+        let id = s(d, "id");
+        if f.affects_required && d.get("affects").is_none() {
+            found.push(rule(
+                "affects.undeclared",
+                format!("{id} does not say what else it affects: {}", s(d, "decision")),
+                "search every reader and writer of the same data or component, then record them with seamdeck_record_affect, or set `affects` to [] when there is none".into(),
+                &[id],
+            ));
+        }
+        for a in d["affects"].as_array().into_iter().flatten() {
+            if a["status"] == "todo" {
+                found.push(rule(
+                    "affects.todo",
+                    format!("{id} is not carried through to {}", s(a, "place")),
+                    "update that place, prove it with a check, then mark it synced with seamdeck_record_affect".into(),
+                    &[id],
+                ));
+            }
+        }
+    }
+    if full {
+        bad.extend(found)
+    } else {
+        warn.extend(found)
+    }
+    for d in &f.related {
+        warn.push(rule(
+            "related.decision",
+            format!(
+                "{} {} also concerns these files: {}",
+                s(d, "topic"),
+                s(d, "id"),
+                s(d, "decision")
+            ),
+            "read it and keep this change consistent with it".into(),
+            &[],
+        ));
+    }
+}
+
+/// Files changed since `merge_base`, committed or not, plus untracked files.
+fn local_changes(project: &Path, merge_base: &str) -> Vec<String> {
+    lines(git(
+        project,
+        &["diff", "--name-only", "--no-renames", merge_base, "--"],
+    ))
+    .chain(lines(git(
+        project,
+        &["ls-files", "--others", "--exclude-standard"],
+    )))
+    .collect()
+}
+
+/// [`local_changes`] against the guessed base branch; empty when there is none.
+pub(crate) fn branch_changes(project: &Path) -> Vec<String> {
+    resolve_base(project, None)
+        .map(|(_, merge_base)| local_changes(project, &merge_base))
+        .unwrap_or_default()
+}
+
 /// Rules that read only evidence receipts. A receipt can contradict a pass (same commit,
 /// exit != 0) or show a pass with no evidence URL; it never overrides the check's own status.
 fn receipt_rules(f: &Facts, full: bool, bad: &mut Vec<Value>, warn: &mut Vec<Value>) -> Vec<Value> {
@@ -357,6 +428,8 @@ pub fn evaluate(f: &Facts, mode: Mode) -> Value {
             ));
         }
     }
+
+    affect_rules(f, full, &mut bad, &mut warn);
 
     // Checks whose `covers` match the diff: the ones this change can break.
     let rules: Vec<(&Value, GlobSet)> = live
@@ -600,20 +673,9 @@ pub fn gate(project: &Path, req: &Request) -> Result<Value, WorkError> {
     let mut patterns: Vec<String> = DEFAULT_IGNORE.iter().map(|p| (*p).to_owned()).collect();
     patterns.extend(req.ignore.iter().cloned());
     let ignore = globs(&patterns);
-    let local = || {
-        lines(git(
-            project,
-            &["diff", "--name-only", "--no-renames", &merge_base, "--"],
-        ))
-        .chain(lines(git(
-            project,
-            &["ls-files", "--others", "--exclude-standard"],
-        )))
-        .collect::<Vec<_>>()
-    };
     let mut changed: Vec<String> = match &req.files {
         Some(files) => files.clone(),
-        None => local(),
+        None => local_changes(project, &merge_base),
     }
     .into_iter()
     .filter(|f| !ignore.is_match(f))
@@ -650,6 +712,7 @@ pub fn gate(project: &Path, req: &Request) -> Result<Value, WorkError> {
         .collect();
 
     let list = |k: &str| doc[k].as_array().cloned().unwrap_or_default();
+    let related = context::related(&all, &topic, &changed);
     let facts = Facts {
         topic,
         file,
@@ -667,6 +730,9 @@ pub fn gate(project: &Path, req: &Request) -> Result<Value, WorkError> {
         invalid,
         removed,
         description: req.description.clone(),
+        decisions: context::in_force(doc).into_iter().cloned().collect(),
+        affects_required: doc["language"].is_string(),
+        related,
     };
     let mut out = evaluate(&facts, req.mode);
     out["match"] = json!({"by": by, "value": value});

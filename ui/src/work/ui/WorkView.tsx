@@ -53,6 +53,7 @@ import { type TopicSummary, useOverview } from "../../insight/overview";
 import { refKey } from "../../insight/model";
 import { IssueDrawer } from "./IssueDrawer";
 import { MrDrawer, PipelineDrawer } from "./ReviewDrawers";
+import { RunPipeline } from "./pipelineControls";
 import { DetailMode, errText } from "./drawer";
 import {
   IssuesView,
@@ -393,6 +394,15 @@ export function WorkView(props: {
       >
         {loading ? t("view.syncing") : at ? t("view.synced") : ""}
       </span>
+      {props.write && review.ci && data?.kind === "pipelines" && !oneProject ? (
+        <RunPipeline
+          control={review.ci}
+          project={target.project}
+          initialRef={target.branch}
+          refs={[...new Set(data.items.map((x) => x.ref).filter((ref) => !ref.startsWith("!")))]}
+          onStarted={(pipeline) => void load().then(() => open(pipeline.id))}
+        />
+      ) : null}
       <button
         type="button"
         className="sd-btn sd-btn-ghost sd-btn-icon"

@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronRight, MessageSquareText, Pencil, CircleAlert, CircleCheck, CircleX, Clock, ExternalLink, GitCommitHorizontal, GitMerge, RefreshCw, RotateCw, ThumbsUp, Undo2 } from "lucide-react";
+import { ArrowRight, ChevronRight, MessageSquareText, CircleAlert, CircleCheck, CircleX, Clock, ExternalLink, GitCommitHorizontal, GitMerge, Play, RefreshCw, RotateCw, Square, ThumbsUp, Undo2 } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHost } from "../../host/context";
 import { useT } from "../../i18n";
@@ -8,7 +8,7 @@ import { Avatar, Avatars, Label, MrGlyph, PipeGlyph } from "../../kit/visual";
 import { ago } from "../board";
 import type { Thread } from "../issues";
 import { type MrView, fmtDuration, labelText, parseDiff, readMr, stripLog } from "../model";
-import { type Approvals, type Job, type LineAt, type Mr, type Pipeline, type ReviewClient, type Tone, type Verdict, isStaleSha, pipeTone, stages } from "../review";
+import { type Approvals, type Job, type JobAction, type LineAt, type Mr, type Pipeline, type ReviewClient, type Tone, type Verdict, isStaleSha, pipeTone, stages } from "../review";
 import { sourceText } from "./layouts";
 import { ActivitySort, Composer, DrawerShell, Prop, Threads, errText, fullDate, statusText, useActivityOrder } from "./drawer";
 import type { ReactionClient } from "../reactions";
@@ -19,10 +19,20 @@ import { taskItems, toggleTask } from "../tasks";
 import type { Load } from "../../kit/Combobox";
 import { CommentProvider, useComments } from "./comments";
 import { MrEditor } from "./MrEditor";
+import { projectOf, useConfirmedCi } from "./pipelineControls";
 
 type Raw = Record<string, any>; // tracker JSON
 const short = (sha: string) => sha.slice(0, 8);
 const retryable = (status: string) => status === "failed" || status === "canceled";
+const cancelable = (status: string) =>
+  ["created", "waiting_for_resource", "preparing", "pending", "running", "scheduled"].includes(status);
+const jobActions = (status: string): JobAction[] => {
+  if (status === "manual") return ["play"];
+  if (status === "scheduled") return ["play", "cancel"];
+  if (status === "success" || retryable(status)) return ["retry"];
+  return cancelable(status) ? ["cancel"] : [];
+};
+const JOB_ICON = { play: Play, retry: RotateCw, cancel: Square } as const;
 
 /** Load once per key; `reload` to refresh. Keeps the last value while reloading. */
 function useAsync<T>(key: string | null, load: () => Promise<T>) {
@@ -62,7 +72,7 @@ function ErrorRow({ text, onRetry }: { text: string; onRetry?: () => void }) {
 
 const LOG_TAIL = 300;
 
-function JobLog({ client, pipelineId, job }: { client: ReviewClient; pipelineId: string; job: Job }) {
+function JobLog({ client, pipelineId, job, onAction }: { client: ReviewClient; pipelineId: string; job: Job; onAction?: (action: JobAction) => void }) {
   const t = useT();
   const host = useHost();
   const log = useAsync(`${pipelineId}:${job.id}:${job.status}`, async () => {
@@ -80,6 +90,17 @@ function JobLog({ client, pipelineId, job }: { client: ReviewClient; pipelineId:
         <strong>{job.name}</strong>
         <span className="sd-muted">{log.value && log.value.total > LOG_TAIL ? t("pipe.logTail", { n: LOG_TAIL, total: log.value.total }) : t("pipe.log")}</span>
         <span className="sd-toolbar-gap" />
+        {onAction
+          ? jobActions(job.status).map((action) => {
+              const Icon = JOB_ICON[action];
+              return (
+                <button key={action} type="button" className="sd-btn" onClick={() => onAction(action)}>
+                  <Icon className="sd-icon" />
+                  {t(`pipe.job.${action}`)}
+                </button>
+              );
+            })
+          : null}
         <button type="button" className="sd-btn sd-btn-ghost sd-btn-icon" title={t("view.refresh")} aria-label={t("view.refresh")} onClick={log.reload}>
           <RefreshCw className={log.loading ? "sd-icon sd-spin" : "sd-icon"} />
         </button>
@@ -118,28 +139,61 @@ const worst = (jobs: Job[]): string =>
           ? (jobs[0]?.status ?? "skipped")
           : "pending";
 
-/** Jobs of one pipeline as stage columns; picking a job shows the end of its log. Retry when it failed or was canceled. */
-export function PipelineJobs(props: { client: ReviewClient; id: string; status: string; write: boolean; onRetried?: (p: Pipeline) => void }) {
+/** Jobs of one pipeline as stage columns; picking a job shows the end of its log and what can be done with it. */
+export function PipelineJobs(props: { client: ReviewClient; id: string; status: string; write: boolean; project: string; branch: string; onChanged?: (p: Pipeline) => void }) {
   const t = useT();
   const notify = useNotify();
   const jobs = useAsync(props.id, () => props.client.jobs(props.id));
   const [sel, setSel] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [ask, dialog] = useConfirmedCi();
   useEffect(() => setSel(null), [props.id]);
+  const ci = props.client.ci;
+  const target: Array<[string, string]> = [
+    [t("pipe.project"), props.project],
+    [t("pipe.ref"), props.branch],
+  ];
 
-  const retry = async () => {
-    setBusy(true);
-    try {
-      const p = await props.client.retry(props.id);
-      notify(t("pipe.retried"));
-      props.onRetried?.(p);
-      jobs.reload();
-    } catch (e) {
-      notify(t("drawer.failed", { message: errText(e) }), "error");
-    } finally {
-      setBusy(false);
-    }
+  /** The pipeline's new state, then its jobs. */
+  const changed = async (pipeline?: Pipeline) => {
+    const next = pipeline ?? (await props.client.getPipeline(props.id));
+    props.onChanged?.(next);
+    jobs.reload();
   };
+  const retry = () =>
+    ask({
+      title: t("pipe.ask.retry"),
+      confirm: t("pipe.retry"),
+      target,
+      run: async () => {
+        await changed(await props.client.retry(props.id));
+        notify(t("pipe.retried"));
+      },
+    });
+  const cancel = () =>
+    ask({
+      title: t("pipe.ask.cancel"),
+      confirm: t("pipe.cancel"),
+      target,
+      danger: true,
+      run: async () => {
+        await changed(await ci!.cancel(props.id));
+        notify(t("pipe.canceled"));
+      },
+    });
+  const act = (job: Job, action: JobAction) =>
+    ask({
+      title: t(`pipe.ask.${action}Job`),
+      confirm: t(`pipe.job.${action}`),
+      target: [...target, [t("pipe.jobName"), job.name]],
+      danger: action === "cancel",
+      run: async () => {
+        await ci!.job(props.id, job.id, action);
+        notify(t("pipe.sent"));
+        // a retried job gets a new id
+        setSel(null);
+        await changed();
+      },
+    });
   const job = jobs.value?.find((j) => j.id === sel) ?? null;
 
   return (
@@ -151,9 +205,15 @@ export function PipelineJobs(props: { client: ReviewClient; id: string; status: 
           <RefreshCw className={jobs.loading ? "sd-icon sd-spin" : "sd-icon"} />
         </button>
         {props.write && retryable(props.status) ? (
-          <button type="button" className="sd-btn" disabled={busy} onClick={() => void retry()}>
+          <button type="button" className="sd-btn" onClick={retry}>
             <RotateCw className="sd-icon" />
             {t("pipe.retry")}
+          </button>
+        ) : null}
+        {props.write && ci && cancelable(props.status) ? (
+          <button type="button" className="sd-btn" onClick={cancel}>
+            <Square className="sd-icon" />
+            {t("pipe.cancel")}
           </button>
         ) : null}
       </div>
@@ -192,9 +252,10 @@ export function PipelineJobs(props: { client: ReviewClient; id: string; status: 
               );
             })}
           </div>
-          {job ? <JobLog client={props.client} pipelineId={props.id} job={job} /> : <p className="sd-hint">{t("pipe.pickJob")}</p>}
+          {job ? <JobLog client={props.client} pipelineId={props.id} job={job} onAction={props.write && ci ? (action) => act(job, action) : undefined} /> : <p className="sd-hint">{t("pipe.pickJob")}</p>}
         </>
       )}
+      {dialog}
     </section>
   );
 }
@@ -245,8 +306,7 @@ export function PipelineDrawer(props: { pipeline: Pipeline; client: ReviewClient
         <Prop label={t("drawer.created")}>{fullDate(p.createdAt)}</Prop>
       </dl>
       {d.yaml_errors ? <ErrorRow text={String(d.yaml_errors)} /> : null}
-      <PipelineJobs client={props.client} id={p.id} status={p.status} write={props.write} onRetried={props.onChange} />
-      {props.write ? <p className="sd-hint">{t("pipe.cancelHint")}</p> : null}
+      <PipelineJobs client={props.client} id={p.id} status={p.status} write={props.write} project={projectOf(p.url)} branch={p.ref} onChanged={props.onChange} />
     </DrawerShell>
   );
 }
@@ -409,6 +469,7 @@ export function MrDrawer(props: {
   const [confirm, setConfirm] = useState(false);
   const [stale, setStale] = useState(false);
   const [tab, setTab] = useState<MrTab>("overview");
+  const [askCi, ciDialog] = useConfirmedCi();
   const [editing, setEditing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
 
@@ -567,6 +628,23 @@ export function MrDrawer(props: {
       </>
     ) : undefined;
 
+  const runsCi = write && !!client.ci && mr.state === "opened";
+  const asPipelineRef = (p: Pipeline) => ({ id: p.id, status: p.status, tone: p.tone, url: p.url });
+  const runForMr = () =>
+    askCi({
+      title: t("pipe.run"),
+      confirm: t("pipe.run"),
+      target: [
+        [t("pipe.project"), projectOf(mr.url)],
+        [t("pipe.ref"), mr.source],
+      ],
+      run: async () => {
+        const pipeline = await client.ci!.runForMr(mr);
+        notify(t("pipe.started", { key: pipeline.key }));
+        update({ ...raw, pipeline: asPipelineRef(pipeline) });
+      },
+    });
+
   const tabs = (
     <Tabs
       label={t("mr.sections")}
@@ -576,7 +654,7 @@ export function MrDrawer(props: {
         { value: "overview", label: t("mr.tab.overview") },
         { value: "changes", label: t("mr.tab.changes"), count: mr.changes != null ? Number.parseInt(String(mr.changes), 10) || null : null },
         { value: "commits", label: t("mr.tab.commits") },
-        ...(mr.pipeline ? [{ value: "pipeline" as const, label: t("mr.tab.pipeline") }] : []),
+        ...(mr.pipeline || runsCi ? [{ value: "pipeline" as const, label: t("mr.tab.pipeline") }] : []),
       ]}
     />
   );
@@ -584,7 +662,7 @@ export function MrDrawer(props: {
   return (
     <CommentProvider value={commentState}>
     <ReactCtx.Provider value={reacts}>
-    <DrawerShell label={mr.key} item={mr} onClose={props.onClose} foot={foot} tabs={tabs}>
+    <DrawerShell label={mr.key} item={mr} onClose={props.onClose} foot={foot} tabs={tabs} edit={write && !editing ? { label: t("mr.edit"), onClick: () => (setTab("overview"), setEditing(true)) } : undefined}>
       {stale ? (
         <div className="sd-notice sd-notice-warn sd-notice-row" role="alert">
           <p>{t("mr.newCommits")}</p>
@@ -607,14 +685,7 @@ export function MrDrawer(props: {
           }}
         />
       ) : (
-        <div className="sd-title-row">
-          <h2 className="sd-drawer-title">{mr.title}</h2>
-          {write ? (
-            <button type="button" className="sd-btn sd-btn-ghost sd-btn-icon" aria-label={t("mr.edit")} title={t("mr.edit")} onClick={() => (setTab("overview"), setEditing(true))}>
-              <Pencil className="sd-icon" />
-            </button>
-          ) : null}
-        </div>
+        <h2 className="sd-drawer-title">{mr.title}</h2>
       )}
       <p className="sd-drawer-sub">
         <span className={`sd-pill sd-tone-${mr.state === "merged" ? "merged" : mr.draft ? "idle" : "ok"}`}>
@@ -788,7 +859,18 @@ export function MrDrawer(props: {
         )
       ) : null}
 
-      {tab === "pipeline" && mr.pipeline ? <PipelineJobs client={client} id={mr.pipeline.id} status={mr.pipeline.status} write={write} /> : null}
+      {tab === "pipeline" && runsCi ? (
+        <div className="sd-row-end">
+          <button type="button" className="sd-btn" onClick={runForMr}>
+            <Play className="sd-icon" />
+            {t("pipe.run")}
+          </button>
+        </div>
+      ) : null}
+      {tab === "pipeline" && mr.pipeline ? (
+        <PipelineJobs client={client} id={mr.pipeline.id} status={mr.pipeline.status} write={write} project={projectOf(mr.url)} branch={mr.source} onChanged={(p) => update({ ...raw, pipeline: asPipelineRef(p) })} />
+      ) : null}
+      {ciDialog}
 
       <Confirm
         open={confirm}

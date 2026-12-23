@@ -15,6 +15,7 @@ pub mod files;
 pub mod gate;
 pub mod insight;
 pub mod ladder;
+pub mod language;
 pub mod model;
 pub mod notify;
 pub mod projects;

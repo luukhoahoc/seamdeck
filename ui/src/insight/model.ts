@@ -5,6 +5,7 @@ import type { Insight } from "@schema/Insight";
 import type { Layer } from "@schema/Layer";
 import type { OpenItem } from "@schema/OpenItem";
 import type { HostPort } from "../host/port";
+import { type Translate, createT } from "../i18n";
 
 /**
  * Insight as the panel reads it (spec 02/03): one topic per `docs/insights/<topic>/insight.json`
@@ -238,31 +239,34 @@ export function has(
 // ── Tables for QC (BR-Q08) and the agent ─────────────────────────────────
 const cell = (s: string): string =>
   s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
-const STATUS_TEXT: Record<Shown, string> = {
-  pass: "pass",
-  fail: "fail",
-  not_verified: "not verified",
-};
+const STATUS_KEY = {
+  pass: "report.pass",
+  fail: "report.fail",
+  not_verified: "report.notVerified",
+} as const;
 
 /** Columns in this order on every export: ID, Check, Layer, How, Dev, Dev evidence, QC, QC evidence. */
-export const REPORT_COLUMNS = [
-  "ID",
-  "Check",
-  "Layer",
-  "How",
-  "Dev",
-  "Dev evidence",
-  "QC",
-  "QC evidence",
-] as const;
+const reportColumns = (t: Translate): string[] =>
+  (
+    [
+      "report.id",
+      "report.check",
+      "report.layer",
+      "report.how",
+      "report.dev",
+      "report.devEvidence",
+      "report.qc",
+      "report.qcEvidence",
+    ] as const
+  ).map((key) => t(key));
 
-function reportRow(c: Check): string[] {
+function reportRow(c: Check, t: Translate): string[] {
   return [
     c.id,
     c.text,
     c.layer,
     c.how,
-    STATUS_TEXT[shown(c)],
+    t(STATUS_KEY[shown(c)]),
     c.evidence.join(" "),
     "",
     "",
@@ -272,46 +276,50 @@ function reportRow(c: Check): string[] {
 export function reportMarkdown(
   topic: string,
   checks: Check[],
-  o: { heading?: string; commit?: string | null; env?: string | null } = {},
+  o: { heading?: string; commit?: string | null; env?: string | null; t?: Translate } = {},
 ): string {
+  const t = o.t ?? createT("en");
   const n = count(checks);
-  const head = o.heading ?? `### QC report: ${topic}`;
+  const head = o.heading ?? `### ${t("report.title")}: ${topic}`;
   const meta = [
     o.commit ? `commit \`${shortSha(o.commit)}\`` : "",
     o.env ? `env ${o.env}` : "",
-    `${n.pass} pass · ${n.fail} fail · ${n.not_verified} not verified`,
+    t("report.counts", { pass: n.pass, fail: n.fail, nv: n.not_verified }),
   ]
     .filter(Boolean)
     .join(" · ");
+  const columns = reportColumns(t);
   return [
     head,
     "",
     meta,
     "",
-    `| ${REPORT_COLUMNS.join(" | ")} |`,
-    `|${REPORT_COLUMNS.map(() => "---").join("|")}|`,
-    ...checks.map((c) => `| ${reportRow(c).map(cell).join(" | ")} |`),
+    `| ${columns.join(" | ")} |`,
+    `|${columns.map(() => "---").join("|")}|`,
+    ...checks.map((c) => `| ${reportRow(c, t).map(cell).join(" | ")} |`),
   ].join("\n");
 }
 
 /** UTF-8 with a BOM so spreadsheets read Vietnamese right (BR-Q08). */
-export function reportCsv(checks: Check[]): string {
+export function reportCsv(checks: Check[], t: Translate = createT("en")): string {
   const q = (s: string) =>
     /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  return `\uFEFF${[REPORT_COLUMNS.join(","), ...checks.map((c) => reportRow(c).map(q).join(","))].join("\r\n")}\r\n`;
+  const rows = [reportColumns(t), ...checks.map((c) => reportRow(c, t))];
+  return `\uFEFF${rows.map((row) => row.map(q).join(",")).join("\r\n")}\r\n`;
 }
 
 export function checklist(
   topic: string,
   checks: Check[],
   heading?: string,
+  t: Translate = createT("en"),
 ): string {
   return [
-    heading ?? `### Checklist: ${topic}`,
+    heading ?? `### ${t("report.checklist")}: ${topic}`,
     "",
     ...checks.map(
       (c) =>
-        `- [${shown(c) === "pass" ? "x" : " "}] ${c.id} · ${c.text}${c.how ? ` (${c.how})` : ""}`,
+        `- [${shown(c) === "pass" ? "x" : " "}] ${c.id} · ${c.text}${c.how ? ` (${c.how.replace(/\r?\n/g, " ")})` : ""}`,
     ),
   ].join("\n");
 }

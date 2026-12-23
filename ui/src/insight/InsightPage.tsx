@@ -36,6 +36,7 @@ import {
   Trash2,
   TriangleAlert,
   BarChart3,
+  Route,
 } from "lucide-react";
 import {
   type CSSProperties,
@@ -52,7 +53,10 @@ import { type FoundProject, coreApi } from "../core/api";
 import { copyThen } from "../host/clipboard";
 import { useHost } from "../host/context";
 import { useHand } from "../kit/hand";
-import { useT, uiLocale } from "../i18n";
+import { INTL, TranslateProvider, createT, useT } from "../i18n";
+import { FlowsTab } from "./FlowsTab";
+import { useInsightT } from "./language";
+import { Affects, More, leadLines } from "./Prose";
 import {
   Confirm,
   FilterMenu,
@@ -124,10 +128,11 @@ function saveProjects(paths: string[]) {
 }
 
 export type InsTab =
-  "brief" | "checks" | "open" | "decisions" | "map" | "charts";
+  "brief" | "checks" | "flows" | "open" | "decisions" | "map" | "charts";
 const TABS: InsTab[] = [
   "brief",
   "checks",
+  "flows",
   "open",
   "decisions",
   "map",
@@ -143,18 +148,18 @@ export const topicTitle = (t: TopicFile): string => {
 };
 
 const isUrl = (s: string) => /^https?:\/\//i.test(s);
-const fmtDay = (iso: string) => {
+const fmtDay = (iso: string, locale: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
-    : d.toLocaleDateString(uiLocale(), { day: "numeric", month: "short" });
+    : d.toLocaleDateString(locale, { day: "numeric", month: "short" });
 };
-const fmtDate = (iso?: string) => {
+const fmtDate = (locale: string, iso?: string) => {
   if (!iso) return "";
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
-    : d.toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" });
+    : d.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
 };
 
 const ignoreProjectChanges = () => () => undefined;
@@ -210,7 +215,7 @@ function ProjectPage(props: Parameters<typeof InsightPage>[0] & {
   recent: string[];
   multi: boolean;
 }) {
-  const t = useT();
+  const t = useInsightT();
   const host = useHost();
   const { project, recent, multi } = props;
   const select = (repo: string | null) => props.setParams({
@@ -353,7 +358,7 @@ function ProjectPage(props: Parameters<typeof InsightPage>[0] & {
   }
 
   return (
-    <>
+    <TranslateProvider t={t}>
       <header className="sd-topbar sd-viewhead">
         {props.lead}
         <div className="sd-crumbs">
@@ -475,7 +480,7 @@ function ProjectPage(props: Parameters<typeof InsightPage>[0] & {
         </div>
       ) : null}
       {body}
-    </>
+    </TranslateProvider>
   );
 }
 
@@ -703,7 +708,7 @@ function TopicsList({
   const title = (x: TopicSummary) =>
     topicTitle({ dir: x.dir, insight: { topic: x.id } } as TopicFile);
   const prompt = (x: (typeof items)[number]) =>
-    t("ins.topicPrompt", {
+    createT("en")("ins.topicPrompt", {
       id: x.id,
       file: `${x.project}/${x.root}/${x.file}`,
       pass: x.counts.pass,
@@ -788,7 +793,7 @@ function TopicsList({
                           {[
                             queue ? x.project : "",
                             x.refs.join(" · ") || t("ins.noRefs"),
-                            x.last ? ago(x.last.at) : "",
+                            x.last ? ago(x.last.at, Date.now(), INTL[t.locale]) : "",
                           ]
                             .filter(Boolean)
                             .join(" · ")}
@@ -918,7 +923,7 @@ function Dossier(props: {
   canDelete: boolean;
   onDeleted: () => void;
 }) {
-  const t = useT();
+  const t = useInsightT(props.topic.insight.language);
   const notify = useNotify();
   const host = useHost();
   const { topic, api } = props;
@@ -971,6 +976,7 @@ function Dossier(props: {
   const hints: Record<InsTab, string> = {
     brief: "",
     checks: t("ins.hint.checks"),
+    flows: t("ins.hint.flows"),
     open: t("ins.hint.open"),
     decisions: t("ins.hint.decisions"),
     map: t("ins.hint.map"),
@@ -978,6 +984,7 @@ function Dossier(props: {
   };
 
   return (
+    <TranslateProvider t={t}>
     <div className="sd-content">
       <div className="sd-ins sd-topic">
         <header className="sd-thead">
@@ -998,10 +1005,10 @@ function Dossier(props: {
                     className="sd-chk-link"
                     title={
                       url
-                        ? "Mở trong GitLab"
+                        ? t("ins.openRef")
                         : other
-                          ? `Mở topic ${other.insight.topic}`
-                          : "Chưa có URL để mở"
+                          ? t("ins.openRefTopic", { topic: other.insight.topic })
+                          : t("ins.openRefNone")
                     }
                     onClick={() => {
                       if (url) host.openUrl(url, true);
@@ -1017,13 +1024,13 @@ function Dossier(props: {
             <h2>{topicTitle(topic)}</h2>
             <div className="sd-thead-meta">
               {last ? (
-                <span className="sd-who-line" title={fmtDate(last.at)}>
+                <span className="sd-who-line" title={fmtDate(INTL[t.locale], last.at)}>
                   {last.agent ? (
                     <Bot className="sd-icon sd-icon-xs" />
                   ) : (
                     <User className="sd-icon sd-icon-xs" />
                   )}
-                  {t("ins.lastBy", { who: last.who, when: ago(last.at) })}
+                  {t("ins.lastBy", { who: last.who, when: ago(last.at, Date.now(), INTL[t.locale]) })}
                 </span>
               ) : null}
               {stale?.head ? (
@@ -1121,6 +1128,9 @@ function Dossier(props: {
                   checks.length,
                   <ListChecks key="i" className="sd-icon" />,
                 ],
+                ...(ins.flows?.length
+                  ? [["flows", t("ins.tab.flows"), ins.flows.length, <Route key="i" className="sd-icon" />] as const]
+                  : []),
                 [
                   "open",
                   t("ins.tab.open"),
@@ -1202,6 +1212,7 @@ function Dossier(props: {
           </div>
         ) : (
           <div className="sd-pad">
+            {tab === "flows" ? <FlowsTab flows={ins.flows ?? []} /> : null}
             {tab === "open" ? (
               <OpenTab
                 ins={ins}
@@ -1258,6 +1269,7 @@ function Dossier(props: {
         </Confirm>
       </div>
     </div>
+    </TranslateProvider>
   );
 }
 
@@ -1577,6 +1589,7 @@ export function OiRow({
 }) {
   const t = useT();
   const done = o.status === "resolved";
+  const [title, rest] = leadLines(o.text);
   const Icon = done ? CircleCheck : (KIND_ICON[o.kind] ?? CircleHelp);
   return (
     <div
@@ -1595,11 +1608,12 @@ export function OiRow({
       <div className="sd-oi-text">
         {onOpen ? (
           <button type="button" className="sd-oi-title" onClick={onOpen}>
-            {o.text}
+            {title}
           </button>
         ) : (
-          <span>{o.text}</span>
+          <span>{title}</span>
         )}
+        <More text={rest} />
         <div className="sd-oi-meta">
           <span className="sd-id">{o.id}</span>
           <span className="sd-tag">{o.kind}</span>
@@ -1621,7 +1635,7 @@ export function OiRow({
         </div>
         {done ? (
           o.resolution ? (
-            <span className="sd-oi-res">
+            <span className="sd-oi-res sd-prewrap">
               <ChevronRight className="sd-icon sd-icon-xs" /> {o.resolution}
             </span>
           ) : (
@@ -1698,6 +1712,7 @@ export function DecRow({
 }) {
   const t = useT();
   const host = useHost();
+  const [decision, rest] = leadLines(d.decision);
   return (
     <div
       id={`sd-dec-${d.id}`}
@@ -1707,8 +1722,11 @@ export function DecRow({
     >
       <span className="sd-dec-id">{d.id}</span>
       <div className="sd-dec-main">
-        <span>{d.decision}</span>
-        <span className="sd-dec-why">{d.why}</span>
+        <span>{decision}</span>
+        <span className="sd-dec-why sd-prewrap">{d.why}</span>
+        <More text={rest} />
+        {d.quote ? <blockquote className="sd-quote sd-prewrap">“{d.quote}”</blockquote> : null}
+        {d.affects ? <Affects items={d.affects} /> : null}
         <div className="sd-dec-meta">
           <span className="sd-who-line">
             {d.by?.kind === "agent" ? (
@@ -1718,8 +1736,8 @@ export function DecRow({
             )}
             {actorName(d.by)}
           </span>
-          <time dateTime={d.at} title={fmtDate(d.at)}>
-            {fmtDay(d.at)}
+          <time dateTime={d.at} title={fmtDate(INTL[t.locale], d.at)}>
+            {fmtDay(d.at, INTL[t.locale])}
           </time>
           {d.supersedes ? (
             <button
@@ -2178,7 +2196,7 @@ function ChecksTab(props: {
               {
                 icon: <ListChecks className="sd-icon" />,
                 label: t("ins.copyChecklist", { n: rows.length }),
-                run: () => void copy(checklist(ins.topic, rows)),
+                run: () => void copy(checklist(ins.topic, rows, undefined, t)),
               },
               {
                 icon: <FileText className="sd-icon" />,
@@ -2188,6 +2206,7 @@ function ChecksTab(props: {
                     reportMarkdown(ins.topic, rows, {
                       commit: props.head,
                       env: props.env?.name,
+                      t,
                     }),
                   ),
               },
@@ -2197,7 +2216,7 @@ function ChecksTab(props: {
                 run: () =>
                   download(
                     `${ins.topic}-checks.csv`,
-                    reportCsv(rows),
+                    reportCsv(rows, t),
                     "text/csv;charset=utf-8",
                   ),
               },
@@ -2432,7 +2451,7 @@ export function CheckRow(props: {
             <span className="sd-vd-sub">
               {[
                 c.commit ? shortSha(c.commit) : "",
-                c.checked_at ? ago(c.checked_at) : "",
+                c.checked_at ? ago(c.checked_at, Date.now(), INTL[t.locale]) : "",
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -2468,11 +2487,17 @@ export function CheckRow(props: {
                 <span className="sd-tone-warn"> · {t("ins.missingWhy")}</span>
               ) : null}
             </dd>
+            {c.how ? (
+              <>
+                <dt>{t("ins.col.how")}</dt>
+                <dd className="sd-prewrap">{c.how}</dd>
+              </>
+            ) : null}
             {c.checked_at ? (
               <>
                 <dt>{t("ins.checkedAt")}</dt>
                 <dd>
-                  {fmtDate(c.checked_at)}
+                  {fmtDate(INTL[t.locale], c.checked_at)}
                   {c.by
                     ? ` · ${actorName(c.by)}${c.by.kind === "agent" ? ` (${t("ins.agent")})` : ""}`
                     : ""}

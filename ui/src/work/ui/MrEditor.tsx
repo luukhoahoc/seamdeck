@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { ComboField, type Load, PeopleField } from "../../kit/Combobox";
 import { TextField, Toggle } from "../../kit/kit";
@@ -35,6 +35,12 @@ export function MrEditor(props: {
   const [d, setD] = useState(start);
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState<Mr | null>(null);
+  // The edit button sits in the drawer header, so the body may be scrolled away from the form.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    // A block body: newer browsers return a Promise here, which React would call as the cleanup.
+    form.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
 
   const edit: MrEdit = {};
   if (d.title.trim() !== start.title) edit.title = d.title.trim();
@@ -66,6 +72,7 @@ export function MrEditor(props: {
 
   return (
     <form
+      ref={form}
       className="sd-mr-edit"
       aria-label={t("mr.edit")}
       onSubmit={(e) => {

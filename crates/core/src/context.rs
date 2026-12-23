@@ -11,8 +11,10 @@ use serde_json::{Map, Value, json};
 
 use crate::canonical::sorted_pretty;
 use crate::diagnostic::Diagnostic;
+use crate::gate;
 use crate::insight::{self, git};
-use crate::model::{Actor, OpenItemKind, Status};
+use crate::language::{self, Language};
+use crate::model::{Actor, Affect, OpenItemKind, Status};
 use crate::scan::{self, DEFAULT_ROOT, INSIGHT_FILE};
 use crate::validate::{self, is_timestamp_or_date};
 use crate::work::WorkError;
@@ -187,6 +189,7 @@ pub fn context(project: &Path, sel: &Selector) -> Result<Value, WorkError> {
                 "id": d["id"], "decision": d["decision"], "why": d["why"], "at": d["at"],
                 "by": d["by"], "replaces": d["supersedes"], "at_file": at(d),
                 "source": sources.map_or(Value::Null, |s| Value::Array(s.clone())),
+                "quote": d["quote"], "affects": d["affects"],
             })
         })
         .collect();
@@ -239,6 +242,89 @@ pub fn context(project: &Path, sel: &Selector) -> Result<Value, WorkError> {
     Ok(out)
 }
 
+/// Decisions of a topic that no later decision replaced.
+pub(crate) fn in_force(doc: &Value) -> Vec<&Value> {
+    let decisions: Vec<&Value> = doc["decisions"].as_array().into_iter().flatten().collect();
+    let replaced: Vec<&str> = decisions
+        .iter()
+        .filter_map(|d| d["supersedes"].as_str())
+        .collect();
+    decisions
+        .into_iter()
+        .filter(|d| !replaced.contains(&d["id"].as_str().unwrap_or("")))
+        .collect()
+}
+
+fn matches(patterns: &Value, files: &[String]) -> bool {
+    let patterns: Vec<String> = patterns
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str().map(str::to_owned))
+        .collect();
+    let set = gate::globs(&patterns);
+    files.iter().any(|f| set.is_match(f))
+}
+
+/// Decisions of other topics that touch `files`: one of its `affects` paths matches, or a check
+/// of its topic covers one of them.
+pub(crate) fn related(all: &Value, current: &str, files: &[String]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for t in topics(all) {
+        let doc = &t["insight"];
+        if doc["topic"].as_str() == Some(current) {
+            continue;
+        }
+        let covered = doc["checks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|c| c["retired"] != true && matches(&c["covers"], files));
+        for d in in_force(doc) {
+            let affected = d["affects"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|a| matches(&a["paths"], files));
+            if affected || covered {
+                out.push(json!({
+                    "topic": doc["topic"], "id": d["id"], "decision": d["decision"],
+                    "why": d["why"], "by": d["by"], "at": d["at"],
+                    "file": format!("{DEFAULT_ROOT}/{}", t["file"].as_str().unwrap_or("")),
+                }));
+            }
+        }
+    }
+    out
+}
+
+/// What a writing agent needs on top of [`context`]: the language to write in, and
+/// other topics' decisions about `files` (default: what the branch already changed).
+pub fn add_language_and_related(
+    project: &Path,
+    out: &mut Value,
+    files: Vec<String>,
+    setting: Option<Language>,
+) -> Result<(), WorkError> {
+    let all = insight::read(project)?;
+    let current = out["topic"].as_str().unwrap_or("").to_owned();
+    let written = topics(&all)
+        .into_iter()
+        .find(|t| t["insight"]["topic"].as_str() == Some(current.as_str()))
+        .and_then(|t| Language::parse(t["insight"]["language"].as_str()?));
+    let language = written.or(setting);
+    out["language"] = json!(language);
+    out["writing"] = json!(language::language_line(language));
+    let files = if files.is_empty() {
+        gate::branch_changes(project)
+    } else {
+        files
+    };
+    out["related_decisions"] = json!(related(&all, &current, &files));
+    fit(out);
+    Ok(())
+}
+
 /// Shrink a context to [`MAX_CONTEXT_CHARS`] (BR-C03): drop the long brief lists first, then the
 /// not-verified list, then cut the goal. Decisions and open items are never cut.
 fn fit(out: &mut Value) {
@@ -257,6 +343,15 @@ fn fit(out: &mut Value) {
     }
     while size(out) > MAX_CONTEXT_CHARS {
         match out["checks"]["not_verified_list"].as_array_mut() {
+            Some(list) if !list.is_empty() => list.pop(),
+            _ => break,
+        };
+    }
+    while size(out) > MAX_CONTEXT_CHARS {
+        match out
+            .get_mut("related_decisions")
+            .and_then(Value::as_array_mut)
+        {
             Some(list) if !list.is_empty() => list.pop(),
             _ => break,
         };
@@ -283,6 +378,8 @@ pub struct NewDecision {
     pub sources: Vec<String>,
     pub supersedes: Option<String>,
     pub by: Actor,
+    pub quote: Option<String>,
+    pub affects: Option<Vec<Affect>>,
 }
 
 /// A new verdict on one check (`seamdeck.record_check`).
@@ -359,8 +456,43 @@ fn push_decision(doc: &mut Value, d: &NewDecision) -> Result<String, WorkError> 
     if !d.sources.is_empty() {
         entry.insert("sources".into(), json!(d.sources));
     }
+    if let Some(quote) = &d.quote {
+        entry.insert("quote".into(), json!(quote.trim()));
+    }
+    if let Some(affects) = &d.affects {
+        entry.insert("affects".into(), json!(affects));
+    }
     list.push(Value::Object(entry));
     Ok(id)
+}
+
+/// `seamdeck.record_affect`: add a place to a decision, or update the one with the same name.
+/// The decision text stays append-only; only the sync state of a place moves.
+pub fn record_affect(
+    project: &Path,
+    topic: &str,
+    decision: &str,
+    affect: Affect,
+) -> Result<Value, WorkError> {
+    edit(project, topic, |doc| {
+        let entry = doc
+            .get_mut("decisions")
+            .and_then(Value::as_array_mut)
+            .and_then(|l| l.iter_mut().find(|d| d["id"] == decision))
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| invalid(format!("no decision {decision} in this topic")))?;
+        let places = entry
+            .entry("affects")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| invalid("affects is not a list"))?;
+        let value = json!(affect);
+        match places.iter_mut().find(|p| p["place"] == value["place"]) {
+            Some(old) => *old = value,
+            None => places.push(value),
+        }
+        Ok(json!({"decision": decision, "place": affect.place, "status": affect.status}))
+    })
 }
 
 /// A change to the open items of a topic (`seamdeck.record_open_item`).

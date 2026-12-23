@@ -192,6 +192,8 @@ export function Confirm(props: {
   cancelLabel: string;
   kind?: "primary" | "merge" | "danger";
   busy?: boolean;
+  /** The confirm button waits for the dialog's fields. */
+  disabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -232,7 +234,7 @@ export function Confirm(props: {
               type="button"
               autoFocus
               className={`sd-btn sd-btn-${props.kind ?? "primary"}`}
-              disabled={props.busy}
+              disabled={props.busy || props.disabled}
               onClick={props.onConfirm}
             >
               {props.confirmLabel}

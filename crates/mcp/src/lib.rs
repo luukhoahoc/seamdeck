@@ -16,7 +16,8 @@ use std::sync::{Arc, Mutex};
 
 use seamdeck_core::context::{self, CheckUpdate, NewDecision, OpenItemChange, Selector};
 use seamdeck_core::gate::{self, Mode};
-use seamdeck_core::model::{Actor, ActorKind, OpenItemKind, Status};
+use seamdeck_core::language;
+use seamdeck_core::model::{Actor, ActorKind, Affect, OpenItemKind, Status};
 #[cfg(unix)]
 use seamdeck_core::projects;
 use seamdeck_core::{codemap, prompt};
@@ -949,7 +950,7 @@ impl Server {
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
                     "serverInfo": {"name": "seamdeck", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": INSTRUCTIONS,
+                    "instructions": format!("{INSTRUCTIONS}\n\n{}", language::WRITING_RULES),
                 }))
             }
             "ping" => Ok(json!({})),
@@ -992,6 +993,7 @@ impl Server {
                         title: arg("title"),
                         branch: arg("branch"),
                         mode,
+                        language: language::saved(),
                     },
                 )
                 .map_err(|e| (-32602, e.to_string()))?;
@@ -1036,6 +1038,28 @@ impl Server {
                     reference: text("ref"),
                     branch: text("branch"),
                 },
+            )
+            .and_then(|mut out| {
+                context::add_language_and_related(
+                    &project,
+                    &mut out,
+                    list("files"),
+                    language::saved(),
+                )?;
+                Ok(out)
+            }),
+            "seamdeck_record_affect" => context::record_affect(
+                &project,
+                &need("topic")?,
+                &need("decision")?,
+                Affect {
+                    place: need("place")?,
+                    status: serde_json::from_value(json!(need("status")?))
+                        .map_err(|_| "status must be synced, todo or not_affected")?,
+                    paths: Some(list("paths")).filter(|p| !p.is_empty()),
+                    check: text("check").filter(|s| !s.is_empty()),
+                    reason: text("reason").filter(|s| !s.is_empty()),
+                },
             ),
             "seamdeck_record_decision" => context::record_decision(
                 &project,
@@ -1046,6 +1070,14 @@ impl Server {
                     sources: list("sources"),
                     supersedes: text("supersedes").filter(|s| !s.is_empty()),
                     by,
+                    quote: text("quote").filter(|s| !s.trim().is_empty()),
+                    affects: match args.get("affects") {
+                        None => None,
+                        Some(v) => Some(
+                            serde_json::from_value(v.clone())
+                                .map_err(|e| format!("affects: {e}"))?,
+                        ),
+                    },
                 },
             ),
             "seamdeck_record_check" => {
@@ -1101,6 +1133,8 @@ impl Server {
                                 sources: list("sources"),
                                 supersedes: None,
                                 by,
+                                quote: text("quote").filter(|s| !s.trim().is_empty()),
+                                affects: None,
                             }),
                         },
                     },
@@ -1184,6 +1218,7 @@ fn tools() -> Vec<Value> {
                 "topic": topic,
                 "ref": {"type": "string", "description": "Tracker reference exactly as in the topic's refs, e.g. app#12 or app!40."},
                 "branch": {"type": "string", "description": "Branch to match instead of the current one."},
+                "files": {"type": "array", "items": {"type": "string"}, "description": "Repo-relative files you plan to touch; other topics' decisions about them are returned. Default: what the branch already changed."},
             }, "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         }),
@@ -1193,13 +1228,30 @@ fn tools() -> Vec<Value> {
             "description": "Append a decision the user (or the team) settled to the topic, with why and where it was said. Decisions are append-only: to change one, record a new one with supersedes set to the old id. The file is validated before it is written; on error nothing changes. Not for user preferences or working style.",
             "inputSchema": {"type": "object", "properties": {
                 "cwd": cwd, "topic": topic,
-                "decision": {"type": "string", "description": "The decision, one sentence."},
+                "decision": {"type": "string", "description": "The decision, one sentence, in the topic's language (seamdeck_context gives the writing rules)."},
                 "why": {"type": "string", "description": "The reason given."},
+                "quote": {"type": "string", "description": "The exact words of the person who decided, when there is no link."},
+                "affects": {"type": "array", "description": "Every other place this decision touches, after searching all readers and writers of the same data or component. [] when there is none.", "items": {"type": "object", "properties": {"place": {"type": "string"}, "status": {"type": "string", "enum": ["synced", "todo", "not_affected"]}, "paths": {"type": "array", "items": {"type": "string"}}, "check": {"type": "string"}, "reason": {"type": "string"}}, "required": ["place", "status"], "additionalProperties": false}},
                 "sources": {"type": "array", "items": {"type": "string"}, "description": "Links to where it was decided (tracker comment, chat, doc)."},
                 "supersedes": {"type": "string", "description": "Id of the decision this one replaces, e.g. D-02."},
                 "agent": agent, "session": session,
             }, "required": ["topic", "decision", "why"], "additionalProperties": false},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+        }),
+        json!({
+            "name": "seamdeck_record_affect",
+            "title": "Record a place a decision affects",
+            "description": "Add a place a decision touches, or update the one with the same name. status synced needs the check that proves it, not_affected needs a reason, todo blocks the gate until it is done.",
+            "inputSchema": {"type": "object", "properties": {
+                "cwd": cwd, "topic": topic,
+                "decision": {"type": "string", "description": "Decision id, e.g. D-02."},
+                "place": {"type": "string", "description": "The screen, module or consumer, in the topic's language."},
+                "status": {"type": "string", "enum": ["synced", "todo", "not_affected"]},
+                "paths": {"type": "array", "items": {"type": "string"}, "description": "Repo-relative globs of the place."},
+                "check": {"type": "string", "description": "synced: the check id."},
+                "reason": {"type": "string", "description": "not_affected: why."},
+            }, "required": ["topic", "decision", "place", "status"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
         }),
         json!({
             "name": "seamdeck_record_check",

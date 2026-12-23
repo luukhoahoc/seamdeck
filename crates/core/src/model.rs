@@ -48,6 +48,45 @@ pub struct Insight {
     pub checks: Vec<Check>,
     pub open_items: Vec<OpenItem>,
     pub decisions: Vec<Decision>,
+    /// Language the human-readable text is written in: `vi`, `en` or `zh`. A topic that has it
+    /// follows the writing rules (long lines and unsourced decisions warn, `affects` is required).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// What happens step by step on screen. Not test steps: a check never carries steps (BR-N10).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flows: Option<Vec<Flow>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(optional_fields)]
+pub struct Flow {
+    pub title: String,
+    /// `main` and `error` branches of a feature; a bug is `broken` (now) and `fixed` (after).
+    pub kind: FlowKind,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FlowKind {
+    Main,
+    Error,
+    Broken,
+    Fixed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(optional_fields)]
+pub struct Step {
+    pub screen: String,
+    pub action: String,
+    pub result: String,
+    /// The step where a `broken` flow goes wrong.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub broken: Option<bool>,
+    /// Screenshot link (http/https).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 /// What the agent understood about the job. Keep it to about one screen.
@@ -194,4 +233,35 @@ pub struct Decision {
     /// Source links (tracker comment, chat).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sources: Option<Vec<String>>,
+    /// The exact words of the person who decided, when there is no link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    /// Every other place this decision touches. Absent: not searched. Empty: searched, none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub affects: Option<Vec<Affect>>,
+}
+
+/// A place a decision touches: a screen, a module, a consumer of the same data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[ts(optional_fields)]
+pub struct Affect {
+    pub place: String,
+    pub status: AffectStatus,
+    /// Repo-relative globs of the place; an agent touching them is shown this decision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
+    /// The check that proves it is in sync. Required when `synced`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+    /// Required when `not_affected`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AffectStatus {
+    Synced,
+    Todo,
+    NotAffected,
 }

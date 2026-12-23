@@ -142,10 +142,19 @@ async function draw(kind: DiagramKind, f: FileResult): Promise<Out> {
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-export function DiagramCard(props: { api: InsightApi; path: string; open: boolean; onToggle: () => void; stamp: string }) {
+export function DiagramCard(props: {
+  api: Pick<InsightApi, "file">;
+  path: string;
+  /** Shown instead of the name made from the file name. */
+  title?: string;
+  open: boolean;
+  onToggle: () => void;
+  stamp: string;
+}) {
   const t = useT();
   const name = props.path.split("/").pop() ?? props.path;
   const kind = diagramKind(name) ?? "mermaid";
+  const title = props.title ?? diagramTitle(name);
   const [file, setFile] = useState<FileResult | null>(null);
   const [out, setOut] = useState<Out | null>(null);
   const [src, setSrc] = useState(false);
@@ -188,7 +197,7 @@ export function DiagramCard(props: { api: InsightApi; path: string; open: boolea
       <header className="sd-dg-head">
         <button type="button" className="sd-dg-toggle" aria-expanded={open} aria-controls={bodyId} onClick={max ? () => setMax(false) : props.onToggle}>
           <ChevronRight className="sd-icon sd-icon-xs sd-caret" data-open={open} />
-          <span className="sd-ellipsis">{diagramTitle(name)}</span>
+          <span className="sd-ellipsis">{title}</span>
           <span className="sd-tag">{kind}</span>
         </button>
         {open ? (
@@ -245,7 +254,7 @@ export function DiagramCard(props: { api: InsightApi; path: string; open: boolea
             <iframe className="sd-dg-frame" title={name} sandbox="" src={`data:text/html;charset=utf-8,${encodeURIComponent(out.html)}`} />
           ) : (
             <div className="sd-dg-view" data-fit={zoom == null || undefined}>
-              <img src={out.img} alt={diagramTitle(name)} style={zoom == null ? undefined : { width: `${zoom * 100}%`, maxWidth: "none" }} />
+              <img src={out.img} alt={title} style={zoom == null ? undefined : { width: `${zoom * 100}%`, maxWidth: "none" }} />
             </div>
           )}
         </div>
