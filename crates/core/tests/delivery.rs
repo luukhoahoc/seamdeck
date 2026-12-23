@@ -330,7 +330,8 @@ fn an_approval_ends_when_its_meaning_changes_and_survives_a_verdict() {
     same["checks"].as_array_mut().unwrap().reverse();
     assert_eq!(step(&same), "review");
 
-    let edits: [(&str, Value); 5] = [
+    let edits: [(&str, Value); 6] = [
+        ("/delivery/level", json!("full")),
         ("/brief/goal", json!("another goal")),
         ("/checks/0/text", json!("another promise")),
         ("/checks/0/how", json!("by eye")),

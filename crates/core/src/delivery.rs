@@ -122,8 +122,8 @@ fn live(doc: &Insight) -> impl Iterator<Item = &Check> {
     doc.checks.iter().filter(|c| c.retired != Some(true))
 }
 
-/// What a direction approval is tied to: the brief and the meaning of every check. Verdicts and
-/// `covers` are left out, because building the work changes them.
+/// What a direction approval is tied to: the level, the brief and the meaning of every check.
+/// Verdicts and `covers` are left out, because building the work changes them.
 pub fn direction_subject(doc: &Insight) -> String {
     let mut checks: Vec<&Check> = doc.checks.iter().collect();
     checks.sort_by(|a, b| a.id.cmp(&b.id));
@@ -134,7 +134,8 @@ pub fn direction_subject(doc: &Insight) -> String {
                    "retired": c.retired == Some(true)})
         })
         .collect();
-    digest(json!({"brief": doc.brief, "checks": checks}))
+    let level = doc.delivery.as_ref().map(|d| d.level);
+    digest(json!({"level": level, "brief": doc.brief, "checks": checks}))
 }
 
 /// What a plan or proof approval is tied to. `None` when there is no plan.

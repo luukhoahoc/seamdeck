@@ -521,6 +521,7 @@ fn protocol_basics() {
             "seamdeck_record_affect",
             "seamdeck_record_check",
             "seamdeck_record_open_item",
+            "seamdeck_record_flow",
             "seamdeck_map",
             "seamdeck_gate"
         ]
@@ -606,4 +607,91 @@ fn ship_prompt_over_mcp() {
         "params": {"name": "seamdeck_ship", "arguments": {}}});
     let r = s.handle_line(&msg.to_string()).unwrap();
     assert_eq!(r["error"]["code"], -32602);
+}
+
+fn call_from(s: &mut Server, meta: Value, name: &str, args: Value) -> (bool, String) {
+    let msg = json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": {"name": name, "arguments": args, "_meta": meta}});
+    let r = s.handle_line(&msg.to_string()).unwrap();
+    let text = r["result"]["content"][0]["text"].as_str().unwrap_or("");
+    (r["result"]["isError"] == true, text.to_owned())
+}
+
+fn pass(head: &str, id: &str) -> Value {
+    json!({"topic": "RL", "id": id, "status": "pass", "commit": head,
+           "evidence": ["https://ci.example.com/1"]})
+}
+
+fn review(head: &str) -> Value {
+    json!({"topic": "RL", "action": "review", "verdict": "pass", "commit": head,
+           "evidence": ["https://ci.example.com/review"]})
+}
+
+#[test]
+fn a_builder_cannot_review_and_another_session_can() {
+    let (_t, root, head) = repo();
+    let mut s = server(&root);
+    let level = json!({"topic": "RL", "action": "level", "level": "standard", "reason": "sign-in"});
+    let (err, _, text) = call(&mut s, "seamdeck_record_flow", level);
+    assert!(!err, "{text}");
+
+    // No session anywhere: neither a verdict nor a review is written.
+    let start = fs::read(root.join(RL)).unwrap();
+    for (tool, args) in [
+        ("seamdeck_record_check", pass(&head, "CHK-RL-04")),
+        ("seamdeck_record_flow", review(&head)),
+    ] {
+        let (err, _, text) = call(&mut s, tool, args);
+        assert!(err && text.contains("session"), "{text}");
+        assert_eq!(fs::read(root.join(RL)).unwrap(), start);
+    }
+
+    // A verifies, B overwrites the same verdict: both built it.
+    let from = |id: &str| json!({"threadId": id});
+    for id in ["thread-a", "thread-b"] {
+        let args = pass(&head, "CHK-RL-04");
+        let (err, text) = call_from(&mut s, from(id), "seamdeck_record_check", args);
+        assert!(!err, "{text}");
+    }
+    let built = fs::read(root.join(RL)).unwrap();
+    for id in ["thread-a", "thread-b"] {
+        // Claiming another session does not help: the host's answer wins.
+        let mut args = review(&head);
+        args["session"] = json!("thread-c");
+        let (err, text) = call_from(&mut s, from(id), "seamdeck_record_flow", args);
+        assert!(err && text.contains("not independent"), "{text}");
+        assert_eq!(fs::read(root.join(RL)).unwrap(), built);
+    }
+
+    let (err, text) = call_from(
+        &mut s,
+        from("thread-c"),
+        "seamdeck_record_flow",
+        review(&head),
+    );
+    assert!(!err, "{text}");
+    let doc = read(&root);
+    assert_eq!(doc["delivery"]["review"]["by"]["session"], "thread-c");
+    let builders = doc["delivery"]["builders"].as_array().unwrap();
+    assert!(builders.contains(&json!("thread-a")) && builders.contains(&json!("thread-b")));
+    validate_ok(&root);
+}
+
+#[test]
+fn the_session_comes_from_the_variable_of_the_harness_in_use() {
+    let (_t, root, head) = repo();
+    // Claude Code started from inside Hermes sees both variables.
+    let mut s = server(&root).with_env(|k| match k {
+        "CLAUDE_CODE_SESSION_ID" => Some("claude-1".into()),
+        "HERMES_SESSION_ID" => Some("hermes-1".into()),
+        _ => None,
+    });
+    let mut args = pass(&head, "CHK-RL-04");
+    args["session"] = json!("made-up");
+    let (err, _, text) = call(&mut s, "seamdeck_record_check", args);
+    assert!(!err, "{text}");
+    let doc = read(&root);
+    let checks = doc["checks"].as_array().unwrap();
+    let c = checks.iter().find(|c| c["id"] == "CHK-RL-04").unwrap();
+    assert_eq!(c["by"]["session"], "claude-1");
 }

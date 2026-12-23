@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::canonical::sorted_pretty;
 use crate::diagnostic::Diagnostic;
+use crate::flow;
 use crate::gate;
 use crate::insight::{self, git};
 use crate::language::{self, Language};
@@ -238,6 +239,15 @@ pub fn context(project: &Path, sel: &Selector) -> Result<Value, WorkError> {
         "unreadable": unread_note,
         "truncated": false,
     });
+    if doc["delivery"].is_object() {
+        let selector = Selector {
+            topic: Some(id),
+            ..Selector::default()
+        };
+        // No base branch to compare with: say so instead of losing the whole context.
+        out["flow"] = flow::state(project, selector)
+            .unwrap_or_else(|e| json!({"unavailable": e.to_string()}));
+    }
     fit(&mut out);
     Ok(out)
 }
@@ -599,6 +609,40 @@ pub fn record_open_item(
     })
 }
 
+/// In a topic with a project flow, a verdict must say which session gave it: the reviewer has to
+/// be another one. Both the new session and the one it overwrites are kept.
+fn remember_builder(doc: &mut Value, u: &CheckUpdate) -> Result<(), WorkError> {
+    if !doc["delivery"].is_object() {
+        return Ok(());
+    }
+    let session = u.by.session.as_deref().ok_or_else(|| {
+        invalid(
+            "this topic uses the project flow, so a check needs the session that verified it, and \
+             this host did not send one; pass `session` (the shell usually has it, e.g. \
+             $CODEX_THREAD_ID or $CLAUDE_CODE_SESSION_ID)",
+        )
+    })?;
+    let before = doc["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["id"] == u.id.as_str())
+        .and_then(|c| c["by"]["session"].as_str())
+        .map(str::to_owned);
+    let list = &mut doc["delivery"]["builders"];
+    if !list.is_array() {
+        *list = json!([]);
+    }
+    for s in before.iter().map(String::as_str).chain([session]) {
+        if let Some(l) = list.as_array_mut()
+            && !l.iter().any(|x| x == s)
+        {
+            l.push(json!(s));
+        }
+    }
+    Ok(())
+}
+
 /// `seamdeck.record_check`: set the verdict of one check. `pass`/`fail` need evidence (BR-N03)
 /// and the commit it was checked at; `not_verified` clears the old verdict.
 pub fn record_check(project: &Path, topic: &str, u: CheckUpdate) -> Result<Value, WorkError> {
@@ -626,6 +670,7 @@ pub fn record_check(project: &Path, topic: &str, u: CheckUpdate) -> Result<Value
         )));
     }
     edit(project, topic, |doc| {
+        remember_builder(doc, &u)?;
         let check = doc
             .get_mut("checks")
             .and_then(Value::as_array_mut)
@@ -665,7 +710,7 @@ pub fn record_check(project: &Path, topic: &str, u: CheckUpdate) -> Result<Value
 /// Locked read-change-validate-write of one topic file. The edit sees the file as JSON so
 /// unknown fields survive; the result is canonical (BR-Q11) and must pass the validator, else
 /// nothing is written (BR-C04).
-fn edit(
+pub(crate) fn edit(
     project: &Path,
     topic: &str,
     change: impl FnOnce(&mut Value) -> Result<Value, WorkError>,

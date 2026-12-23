@@ -14,7 +14,10 @@ use serde_json::{Value, json};
 
 use crate::against;
 use crate::context::{self, Selector};
+use crate::delivery;
+use crate::flow;
 use crate::insight::{self, git};
+use crate::model::Insight;
 use crate::scan::{self, DEFAULT_ROOT};
 use crate::verify;
 use crate::work::WorkError;
@@ -189,7 +192,7 @@ fn affect_rules(f: &Facts, full: bool, bad: &mut Vec<Value>, warn: &mut Vec<Valu
 }
 
 /// Files changed since `merge_base`, committed or not, plus untracked files.
-fn local_changes(project: &Path, merge_base: &str) -> Vec<String> {
+pub(crate) fn local_changes(project: &Path, merge_base: &str) -> Vec<String> {
     lines(git(
         project,
         &["diff", "--name-only", "--no-renames", merge_base, "--"],
@@ -569,6 +572,23 @@ pub fn evaluate(f: &Facts, mode: Mode) -> Value {
     })
 }
 
+/// The approvals, plan and review the topic's level asks for, on top of the rules about checks.
+fn add_flow(project: &Path, doc: &Insight, facts: &Facts, mode: Mode, out: &mut Value) {
+    let full = mode == Mode::Full;
+    let list = |v: &Value| v["violations"].as_array().cloned().unwrap_or_default();
+    let mut bad = list(out);
+    let of_full = if full {
+        bad.clone()
+    } else {
+        list(&evaluate(facts, Mode::Full))
+    };
+    let signals = flow::signals(project, doc, facts, of_full);
+    bad.extend(delivery::gate_rules(&delivery::steps(doc, &signals), full));
+    out["ok"] = json!(bad.is_empty());
+    out["violations"] = json!(bad);
+    out["flow"] = delivery::state(doc, &signals);
+}
+
 fn resolve_base(project: &Path, base: Option<&str>) -> Result<(String, String), WorkError> {
     let tried: Vec<&str> = match base {
         Some(b) if b.starts_with('-') => {
@@ -735,6 +755,11 @@ pub fn gate(project: &Path, req: &Request) -> Result<Value, WorkError> {
         related,
     };
     let mut out = evaluate(&facts, req.mode);
+    if doc["delivery"].is_object() {
+        let doc: Insight =
+            serde_json::from_value(doc.clone()).map_err(|e| WorkError::Failed(e.to_string()))?;
+        add_flow(project, &doc, &facts, req.mode, &mut out);
+    }
     out["match"] = json!({"by": by, "value": value});
     out["base"] = json!(base);
     out["merge_base"] = json!(merge_base);

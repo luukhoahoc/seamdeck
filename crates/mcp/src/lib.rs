@@ -15,9 +15,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use seamdeck_core::context::{self, CheckUpdate, NewDecision, OpenItemChange, Selector};
+use seamdeck_core::flow;
 use seamdeck_core::gate::{self, Mode};
 use seamdeck_core::language;
-use seamdeck_core::model::{Actor, ActorKind, Affect, OpenItemKind, Status};
+use seamdeck_core::model::{Actor, ActorKind, Affect, ApprovalVia, OpenItemKind, Status};
 #[cfg(unix)]
 use seamdeck_core::projects;
 use seamdeck_core::{codemap, prompt};
@@ -882,7 +883,8 @@ evidence. Call seamdeck_context at the start of a task (and after switching bran
 asking the user to paste context. When the user settles something, record it with \
 seamdeck_record_decision. After you verify a check, record the verdict with \
 seamdeck_record_check. When something is unclear and only a person can answer it, record it with \
-seamdeck_record_open_item instead of guessing. Before you say the work is done, run seamdeck_gate \
+seamdeck_record_open_item instead of guessing. When seamdeck_context returns `flow`, do only the \
+step it names, and never approve for the user. Before you say the work is done, run seamdeck_gate \
 and fix what it reports. Do not store user preferences here; they belong to your own memory.";
 
 /// One server per stdio connection.
@@ -891,6 +893,8 @@ pub struct Server {
     start: PathBuf,
     /// `clientInfo.name` from `initialize`, written as `by.harness`.
     harness: Option<String>,
+    /// Reads one environment variable; [`Server::new`] reads none.
+    env: fn(&str) -> Option<String>,
 }
 
 impl Server {
@@ -898,7 +902,37 @@ impl Server {
         Self {
             start,
             harness: None,
+            env: |_| None,
         }
+    }
+
+    /// Let the server read the session id its host puts in the environment.
+    pub fn with_env(mut self, env: fn(&str) -> Option<String>) -> Self {
+        self.env = env;
+        self
+    }
+
+    /// The session making this call. What the host says wins over what the agent says. The
+    /// variable is picked by harness, because an agent started inside another one inherits both.
+    fn session(&self, meta: &Value, args: &Value) -> Option<String> {
+        let harness = self.harness.as_deref().unwrap_or("").to_lowercase();
+        let from_env = [
+            ("codex", "CODEX_THREAD_ID"),
+            ("claude", "CLAUDE_CODE_SESSION_ID"),
+            ("hermes", "HERMES_SESSION_ID"),
+        ]
+        .into_iter()
+        .find(|(name, _)| harness.contains(name))
+        .and_then(|(_, var)| (self.env)(var));
+        [
+            meta["threadId"].as_str().map(str::to_owned),
+            from_env,
+            args["session"].as_str().map(str::to_owned),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|s| s.trim().to_owned())
+        .find(|s| !s.is_empty())
     }
 
     /// Serve until stdin closes. Each line is one JSON-RPC message.
@@ -961,18 +995,22 @@ impl Server {
                 if !tools().iter().any(|t| t["name"] == name) {
                     return Err((-32602, format!("unknown tool {name}")));
                 }
-                Ok(match self.call(name, &args) {
-                    Ok(v) => json!({
-                        // The map is text made to be read as is: JSON around it only costs tokens.
-                        "content": [{"type": "text", "text": match v["text"].as_str() {
-                            Some(t) if name == "seamdeck_map" => t.to_owned(),
-                            _ => pretty(&v),
-                        }}],
-                        "structuredContent": v,
-                        "isError": false,
-                    }),
-                    Err(m) => json!({"content": [{"type": "text", "text": m}], "isError": true}),
-                })
+                Ok(
+                    match self.call(name, &args, self.session(&params["_meta"], &args)) {
+                        Ok(v) => json!({
+                            // The map is text made to be read as is: JSON around it only costs tokens.
+                            "content": [{"type": "text", "text": match v["text"].as_str() {
+                                Some(t) if name == "seamdeck_map" => t.to_owned(),
+                                _ => pretty(&v),
+                            }}],
+                            "structuredContent": v,
+                            "isError": false,
+                        }),
+                        Err(m) => {
+                            json!({"content": [{"type": "text", "text": m}], "isError": true})
+                        }
+                    },
+                )
             }
             "prompts/list" => Ok(json!({"prompts": [ship_prompt()]})),
             "prompts/get" => {
@@ -1007,7 +1045,7 @@ impl Server {
     }
 
     /// Run one tool. Errors are tool errors (`isError: true`), so the agent can read and fix them.
-    pub fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+    fn call(&self, name: &str, args: &Value, session: Option<String>) -> Result<Value, String> {
         let project = self.project(args)?;
         let text = |k: &str| args[k].as_str().map(str::to_owned);
         let list = |k: &str| -> Vec<String> {
@@ -1023,7 +1061,7 @@ impl Server {
             kind: ActorKind::Agent,
             name: text("agent"),
             harness: self.harness.clone(),
-            session: text("session"),
+            session,
         };
         let need = |k: &str| {
             text(k)
@@ -1142,6 +1180,13 @@ impl Server {
                 };
                 context::record_open_item(&project, &need("topic")?, change)
             }
+            "seamdeck_record_flow" => flow::record(
+                &project,
+                &need("topic")?,
+                serde_json::from_value(args.clone()).map_err(|e| format!("arguments: {e}"))?,
+                ApprovalVia::Quote,
+                by,
+            ),
             "seamdeck_gate" => gate::gate(
                 &project,
                 &gate::Request {
@@ -1204,8 +1249,7 @@ fn error(id: Value, code: i64, message: &str) -> Value {
 fn tools() -> Vec<Value> {
     let cwd = json!({"type": "string", "description": "Absolute path of the repository (any folder inside it). Defaults to where the server was started."});
     let topic = json!({"type": "string", "description": "Topic id (e.g. RL) or its folder name under docs/insights/."});
-    let session =
-        json!({"type": "string", "description": "Your session id, if your harness has one."});
+    let session = json!({"type": "string", "description": "Your session id. Used only when the host does not send one itself."});
     let agent =
         json!({"type": "string", "description": "Your name or model, shown as the author."});
     vec![
@@ -1284,6 +1328,30 @@ fn tools() -> Vec<Value> {
                 "decision": {"type": "string", "description": "resolve: when the answer is a choice, the decision to record (BR-N06)."},
                 "why": {"type": "string", "description": "resolve: why, required with decision."},
                 "sources": {"type": "array", "items": {"type": "string"}, "description": "resolve: links to where it was answered."},
+                "agent": agent, "session": session,
+            }, "required": ["topic", "action"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+        }),
+        json!({
+            "name": "seamdeck_record_flow",
+            "title": "Record a project flow step",
+            "description": "Move a topic through its flow (spec, plan, build, verify, review, release). seamdeck_context returns `flow` with the current step, whose turn it is and what is missing. action level: start the flow; standard, or full for a new direction or several modules (anything touching permissions, sign-in, money or stored data is at least standard; small and easy to undo work needs no topic). action plan: full only. action approve: only after you showed the user the content and they said yes, with their exact words in quote; never approve for them. action review: only from a session that recorded no check on this topic; changes lists the findings. action release: where the result was delivered. Quotes and findings are public if the repository is. On error nothing changes.",
+            "inputSchema": {"type": "object", "properties": {
+                "cwd": cwd, "topic": topic,
+                "action": {"type": "string", "enum": ["level", "plan", "approve", "review", "release"]},
+                "level": {"type": "string", "enum": ["standard", "full"]},
+                "reason": {"type": "string", "description": "level: one sentence, why this level."},
+                "summary": {"type": "string", "description": "plan: the approach and the choices that are costly to change."},
+                "tasks": {"type": "array", "description": "plan: every check except qc ones needs a task.", "items": {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}, "checks": {"type": "array", "items": {"type": "string"}}}, "required": ["id", "text", "checks"], "additionalProperties": false}},
+                "riskiest": {"type": "array", "items": {"type": "string"}, "description": "plan: check ids that prove the part most likely to fail; built and approved first."},
+                "gate": {"type": "string", "enum": ["direction", "plan", "proof", "final"], "description": "approve: the approval the topic is waiting for."},
+                "quote": {"type": "string", "description": "approve: the user's exact words."},
+                "subject": {"type": "string", "description": "approve: flow.subject from when you showed it; refused if it changed since."},
+                "verdict": {"type": "string", "enum": ["pass", "changes"]},
+                "findings": {"type": "array", "items": {"type": "string"}, "description": "review: what still has to be fixed. Empty for pass."},
+                "commit": {"type": "string", "description": "review: the commit you reviewed."},
+                "evidence": {"type": "array", "items": {"type": "string"}, "description": "review: http(s) links to what you looked at."},
+                "release": {"type": "string", "description": "release: a link or a commit."},
                 "agent": agent, "session": session,
             }, "required": ["topic", "action"], "additionalProperties": false},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},

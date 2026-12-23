@@ -6,9 +6,11 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use seamdeck_core::context::{self, Selector};
+use seamdeck_core::model::{Actor, ActorKind, ApprovalVia};
 use seamdeck_core::work::config;
 use seamdeck_core::{
-    accounts, against, codemap, export, gate, ladder, language, prompt, rpc, scan, schema, verify,
+    accounts, against, codemap, export, flow, gate, ladder, language, prompt, rpc, scan, schema,
+    verify,
 };
 
 /// Exit codes: 0 ok (warnings allowed), 1 validation errors found, 2 usage or environment error.
@@ -159,6 +161,15 @@ enum Command {
         topic: TopicArgs,
         #[arg(long, default_value = "mr", value_parser = ["mr", "csv"])]
         format: String,
+    },
+    /// Where a topic is in its project flow: current step, whose turn, what is missing. With
+    /// --record, change it instead (same JSON as the MCP tool seamdeck_record_flow).
+    Flow {
+        #[command(flatten)]
+        topic: TopicArgs,
+        /// e.g. '{"action": "level", "level": "full", "reason": "..."}'. Needs --topic.
+        #[arg(long, value_name = "JSON", requires = "topic")]
+        record: Option<String>,
     },
     /// Print the ship prompt for an issue: what "Ship with agent" puts in the composer.
     Prompt {
@@ -335,6 +346,7 @@ fn main() -> ExitCode {
             description,
             json,
         } => run_gate(topic.selector(), base, &mode, ignore, description, json),
+        Command::Flow { topic, record } => run_flow(topic, record.as_deref()),
         Command::Export { topic, format } => run_export(topic.selector(), &format),
         Command::Init {
             path,
@@ -504,6 +516,40 @@ fn run_gate(
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
+    }
+}
+
+fn run_flow(topic: TopicArgs, record: Option<&str>) -> ExitCode {
+    let project = match here() {
+        Ok(p) => p,
+        Err(c) => return c,
+    };
+    let out = match (record, &topic.topic) {
+        (Some(text), Some(id)) => {
+            let args: serde_json::Value = match serde_json::from_str(text) {
+                Ok(v) => v,
+                Err(e) => return usage_error(&format!("--record: {e}")),
+            };
+            let field = |k: &str| args[k].as_str().map(str::to_owned);
+            let by = Actor {
+                kind: ActorKind::Agent,
+                name: field("agent"),
+                harness: Some("cli".into()),
+                session: field("session"),
+            };
+            match serde_json::from_value(args.clone()) {
+                Ok(change) => flow::record(&project, id, change, ApprovalVia::Quote, by),
+                Err(e) => return usage_error(&format!("--record: {e}")),
+            }
+        }
+        _ => flow::state(&project, topic.selector()),
+    };
+    match out {
+        Ok(v) => {
+            println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            ExitCode::SUCCESS
+        }
+        Err(e) => usage_error(&e.to_string()),
     }
 }
 
@@ -728,7 +774,7 @@ fn mcp(
         Ok(p) => p,
         Err(e) => return usage_error(&format!("project: {e}")),
     };
-    let mut server = seamdeck_mcp::Server::new(start);
+    let mut server = seamdeck_mcp::Server::new(start).with_env(|k| std::env::var(k).ok());
     match server.run(std::io::stdin().lock(), std::io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => usage_error(&format!("mcp: {e}")),
