@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight, CircleAlert, CircleCheck, ExternalLink, FileTex
 import { useEffect, useMemo, useState } from "react";
 import { copyThen } from "../host/clipboard";
 import { useHost } from "../host/context";
+import { FlowStrip } from "./FlowStrip";
 import { useAsk } from "./ask";
 import { TranslateProvider, useT } from "../i18n";
 import { useInsightT } from "./language";
@@ -28,6 +29,7 @@ export function InsightForRef(props: {
   const api = useMemo(() => (project ? insightApi(host, project) : null), [host, project]);
   const [topics, setTopics] = useState<TopicFile[] | null>(null);
   const [all, setAll] = useState(false);
+  const [turn, setTurn] = useState(0);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const t = useInsightT(topics?.[0]?.insight.language);
   const key = props.refs.join("|");
@@ -44,7 +46,7 @@ export function InsightForRef(props: {
     return () => {
       alive = false;
     };
-  }, [api, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, key, turn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The MR's gate (P2i): its own changed files against the target branch, not the local checkout.
   const [gate, setGate] = useState<GateResult | { error: string } | null>(null);
@@ -119,6 +121,7 @@ export function InsightForRef(props: {
           <b>{title}</b>
           <span className="sd-muted">{t("ins.statsChecks", { pass: n.pass, fail: n.fail, nv: n.not_verified })}</span>
         </p>
+        {api && project ? <FlowStrip api={api} project={project} topic={topic} onChanged={() => setTurn((x) => x + 1)} /> : null}
         {head ? (
           <p className="sd-muted">
             {t("ins.onHead", { sha: shortSha(head), fresh, n: checks.length })}
@@ -164,7 +167,7 @@ export function InsightForRef(props: {
         ) : null}
         <div className="sd-row-end sd-wrap">
           {todo.length ? (
-            <button type="button" className="sd-btn sd-btn-primary" title={t("ins.handHint")} onClick={() => project && void ask(project, { topic: topic.insight.topic, ask: "verify", ids: todo.map((c) => c.id), env, mr: props.mr })}>
+            <button type="button" className={topic.insight.delivery ? "sd-btn" : "sd-btn sd-btn-primary"} title={t("ins.handHint")} onClick={() => project && void ask(project, { topic: topic.insight.topic, ask: "verify", ids: todo.map((c) => c.id), env, mr: props.mr })}>
               <MessageSquarePlus className="sd-icon" />
               {t("ins.askVerify", { n: todo.length })}
             </button>

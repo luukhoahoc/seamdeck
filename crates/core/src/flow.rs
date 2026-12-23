@@ -118,7 +118,7 @@ pub fn state(project: &Path, selector: Selector) -> Result<Value, WorkError> {
     Ok(report["flow"].clone())
 }
 
-fn topic_state(project: &Path, topic: &str) -> Result<Value, WorkError> {
+pub fn topic_state(project: &Path, topic: &str) -> Result<Value, WorkError> {
     let selector = Selector {
         topic: Some(topic.to_owned()),
         ..Selector::default()

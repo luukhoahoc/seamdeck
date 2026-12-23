@@ -392,3 +392,84 @@ describe("Insight page", () => {
     expect(await screen.findByRole("heading", { name: "Login rate limit" })).toBeTruthy();
   });
 });
+
+describe("Project flow strip", () => {
+  const PROOF = { kind: "agent" as const, name: "Codex", session: "s2" };
+  const steps = ["spec", "approve_direction", "build", "verify", "review", "approve_final"];
+  const at = (step: string, turn: string, more: object = {}) => ({
+    level: "standard", reason: "touches sign-in", step, turn, missing: [], gate: null, subject: null,
+    steps: steps.map((id, i) => ({ id, status: i < steps.indexOf(step) ? "done" : id === step ? "current" : "todo" })),
+    ...more,
+  });
+  /** The demo topic with a flow, over a core that keeps the state the test gives it. */
+  function flowCore(first: object, approve?: () => object) {
+    const doc: TopicFile = {
+      ...topic,
+      insight: {
+        ...insight,
+        delivery: {
+          level: "standard", reason: "touches sign-in",
+          approvals: [{ gate: "direction", subject: "sha256:1", via: "quote", quote: "go ahead", at: "2026-12-23T09:00:00Z" }],
+          review: { verdict: "pass", findings: [], commit: "abcdef1234567", evidence: ["https://ci.example.com/9"], by: PROOF, at: "2026-12-23T09:30:00Z" },
+        },
+      },
+    };
+    const core = fakeCore({ composer: true, read: () => ({ root: `${PROJECT}/docs/insights`, topics: [doc], errors: [] }) });
+    const base = core.host.invoke;
+    let flow = first;
+    core.host.invoke = async <T,>(method: string, params: Record<string, unknown> = {}): Promise<T> => {
+      if (method === "insight.gate") return { ok: false, topic: "RL", violations: [], warnings: [], flow } as T;
+      if (method === "insight.approve") {
+        core.calls.push({ method, params });
+        flow = approve ? approve() : flow;
+        return { flow } as T;
+      }
+      if (method === "insight.forRef") return { ref: params.ref, topics: [doc] } as T;
+      return base(method, params);
+    };
+    return core;
+  }
+  const strip = () => screen.findByRole("region", { name: "Project flow" });
+
+  it("AC-8: names the step, whose turn it is and one main action, which only fills the chat box", async () => {
+    const missing = [{ rule: "delivery.review", message: "no review yet", fix: "", ids: [] }];
+    const core = flowCore(at("review", "other_agent", { missing }));
+    renderApp(core.host, "#/insight?topic=login-rate-limit");
+    const box = within(await strip());
+    const current = box.getAllByRole("listitem").filter((x) => x.getAttribute("aria-current") === "step");
+    expect(current.map((x) => x.textContent)).toEqual(["4Review"]);
+    expect(box.getByRole("status").textContent).toContain("did not build it");
+    expect(box.getByText("no review yet")).toBeTruthy();
+    expect(document.querySelectorAll(".sd-topic .sd-btn-primary")).toHaveLength(1);
+    fireEvent.click(box.getByRole("button", { name: "Ask for a review" }));
+    await waitFor(() => expect(core.chat).toEqual(["core wrote step"]));
+    // AC-10: a finished step says so in words, and the log tells how it was approved.
+    expect(box.getAllByText("done")).toHaveLength(3);
+    expect(box.getByText(/written down by an agent/)).toBeTruthy();
+    expect(core.calls.some((c) => c.method === "insight.approve")).toBe(false);
+  });
+
+  it("AC-9: shows what will be approved, asks once, then moves on without a reload", async () => {
+    const core = flowCore(at("approve_final", "human", { gate: "final", subject: "abcdef1234567" }), () => at("done", "nobody"));
+    renderApp(core.host, "#/insight?topic=login-rate-limit");
+    fireEvent.click(within(await strip()).getByRole("button", { name: "Review and approve" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Approve this result?" }));
+    expect(dialog.getByText("abcdef12")).toBeTruthy();
+    expect(dialog.getByText("CHK-RL-05")).toBeTruthy();
+    expect(dialog.getByText(/Reviewed by Codex/)).toBeTruthy();
+    expect(core.calls.some((c) => c.method === "insight.approve")).toBe(false);
+    fireEvent.click(dialog.getByRole("button", { name: "Approve" }));
+    await waitFor(async () => expect(within(await strip()).getByRole("status").textContent).toBe("Every step is done."));
+    const sent = core.calls.filter((c) => c.method === "insight.approve").map((c) => c.params);
+    expect(sent).toEqual([{ project: PROJECT, topic: "RL", gate: "final", subject: "abcdef1234567" }]);
+    expect(core.chat).toEqual([]);
+  });
+
+  it("a topic without a flow shows no strip and asks the gate nothing", async () => {
+    const core = fakeCore({ composer: true });
+    renderApp(core.host, "#/insight?topic=login-rate-limit");
+    await screen.findByRole("tab", { name: /Checks/ });
+    expect(screen.queryByRole("region", { name: "Project flow" })).toBeNull();
+    expect(core.calls.some((c) => c.method === "insight.gate")).toBe(false);
+  });
+});

@@ -1,3 +1,5 @@
+import type { ApprovalGate } from "@schema/ApprovalGate";
+import type { Level } from "@schema/Level";
 import type { Actor } from "@schema/Actor";
 import type { Check } from "@schema/Check";
 import type { Decision } from "@schema/Decision";
@@ -102,6 +104,9 @@ export function insightApi(h: HostPort, project: string) {
     /** Every prompt about a topic is written by core, so all hosts and pages say the same. */
     flowPrompt: (q: { topic: string; ask: Ask; ids?: string[]; env?: Env | null; mr?: MrRef | null }) =>
       h.invoke<{ text: string }>("insight.flowPrompt", { project, ...q }),
+    /** `subject` is what the person was shown; core refuses it when the topic changed since. */
+    approve: (topic: string, gate: ApprovalGate, subject: string) =>
+      h.invoke<{ flow: FlowState }>("insight.approve", { project, topic, gate, subject }),
     exportTable: (q: Selector & { format?: "mr" | "csv" }) =>
       h.invoke<{ text: string }>("insight.export", { project, ...q }),
   };
@@ -117,6 +122,20 @@ export interface MrRef {
 }
 /** Which topic a gate, export or prompt is about: one of these. */
 export type Selector = { topic?: string; ref?: string; branch?: string };
+export type FlowStep =
+  | "spec" | "approve_direction" | "plan" | "approve_plan" | "proof" | "approve_proof"
+  | "build" | "verify" | "review" | "approve_final" | "release" | "done";
+/** Where a topic is in its project flow. Core derives it; the page only shows it. */
+export interface FlowState {
+  level: Level;
+  reason: string;
+  step: FlowStep;
+  turn: "human" | "agent" | "other_agent" | "nobody";
+  missing: GateIssue[];
+  gate: ApprovalGate | null;
+  subject: string | null;
+  steps: Array<{ id: FlowStep; status: "done" | "current" | "todo" }>;
+}
 /** One gate finding (spec 06 §2.1). `diff.uncovered` lists the files. */
 export interface GateIssue {
   rule: string;
@@ -131,6 +150,8 @@ export type GateResult =
       mode: "lite" | "full";
       topic: string;
       file: string;
+      /** Null or absent: the topic does not use the project flow. */
+      flow?: FlowState | null;
       changed: number;
       base: string | null;
       merge_base: string | null;

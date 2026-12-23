@@ -183,3 +183,50 @@ fn a_topic_goes_through_the_whole_flow_and_a_commit_reopens_the_review() {
     let stale = ["delivery.review_stale", "delivery.approval"].map(str::to_owned);
     assert_eq!(gate(&root, "full"), (1, stale.to_vec()));
 }
+
+/// AC-9: the page approves exactly what it showed, and nothing is written when that changed.
+#[test]
+fn the_button_approves_only_what_was_shown() {
+    let (_t, root) = repo();
+    let call = |params: Value| {
+        let body = json!({"project": root, "topic": "FX", "gate": "direction"});
+        let mut body = body.as_object().unwrap().clone();
+        body.extend(params.as_object().unwrap().clone());
+        seamdeck(
+            &root,
+            &["call", "insight.approve", &Value::Object(body).to_string()],
+        )
+    };
+    record(
+        &root,
+        json!({"action": "level", "level": "standard", "reason": "stored data"}),
+    );
+    let (_, v, _) = seamdeck(&root, &["flow", "--topic", "FX"]);
+    assert_eq!(v["step"], "approve_direction");
+    let shown = v["subject"].as_str().unwrap().to_owned();
+
+    let before = fs::read(root.join(FX)).unwrap();
+    let (code, _, err) = call(json!({"subject": format!("sha256:{}", "0".repeat(64))}));
+    assert!(
+        code != 0 && err.contains("changed after it was shown"),
+        "{err}"
+    );
+    let (code, _, err) = call(json!({"subject": shown, "gate": "final"}));
+    assert!(
+        code != 0 && err.contains("not waiting for the final"),
+        "{err}"
+    );
+    assert!(call(json!({})).0 != 0, "a subject is required");
+    assert_eq!(fs::read(root.join(FX)).unwrap(), before);
+
+    let (code, v, err) = call(json!({"subject": shown}));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(v["flow"]["step"], "build", "{v}");
+    let doc: Value = serde_json::from_slice(&fs::read(root.join(FX)).unwrap()).unwrap();
+    let saved = &doc["delivery"]["approvals"][0];
+    assert_eq!(
+        (&saved["via"], &saved["subject"]),
+        (&json!("panel"), &json!(shown))
+    );
+    assert!(saved["quote"].is_null());
+}

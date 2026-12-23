@@ -599,3 +599,37 @@
 .sd-clip-probe { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .sd-clip-box { display: block; width: 100%; min-height: 120px; resize: vertical; }
 .sd-hand-preview { max-height: 40vh; margin: 8px 0 0; padding: 8px 10px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--sd-border); border-radius: 6px; background: var(--sd-panel); font: 12px var(--sd-mono); color: var(--sd-fg-2); }
+
+/* Project flow strip: Topic page, issue drawer, MR drawer (FlowStrip.tsx). */
+.sd-flow { container-type: inline-size; margin: 10px 0; padding: 12px; border: 1px solid var(--sd-border); border-radius: 8px; background: var(--sd-surface); }
+.sd-topic > .sd-flow { margin: 14px 20px 0; }
+.sd-flow-note { margin: 10px 0; }
+.sd-topic > .sd-flow-note { margin: 10px 20px 0; }
+.sd-flow-steps { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 12px; padding: 0; list-style: none; }
+.sd-flow-steps li { display: inline-flex; align-items: center; gap: 6px; color: var(--sd-muted); font-size: 12.5px; }
+.sd-flow-steps i { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--sd-border-strong); border-radius: 50%; font: 500 11px/1 var(--sd-font); font-variant-numeric: tabular-nums; }
+.sd-flow-steps .sd-icon { width: 11px; height: 11px; }
+.sd-flow-steps .is-done { color: var(--sd-fg-2); }
+.sd-flow-steps .is-current { color: var(--sd-fg); font-weight: 600; }
+.sd-flow-steps .is-current i { border: 2px solid var(--sd-accent); }
+.sd-flow-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-top: 12px; border-top: 1px solid var(--sd-border); }
+.sd-flow-say { flex: 1 1 240px; min-width: 0; }
+.sd-flow-say b { color: var(--sd-fg); font-weight: 600; }
+.sd-flow-say ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--sd-fg-2); font-size: 12.5px; overflow-wrap: anywhere; }
+.sd-flow-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.sd-flow-log { margin-top: 10px; color: var(--sd-muted); font-size: 12.5px; }
+.sd-flow-log summary { width: fit-content; cursor: pointer; }
+.sd-flow-log p, .sd-flow-log ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.sd-flow-log q { display: block; color: var(--sd-fg-2); }
+.sd-flow-subject { max-height: min(56vh, 520px); overflow: auto; overflow-wrap: anywhere; }
+.sd-flow-subject h3 { margin: 12px 0 4px; font: 600 12.5px var(--sd-font); }
+.sd-flow-subject ul { margin: 0; padding: 0; list-style: none; }
+.sd-flow-subject li { padding: 4px 0; color: var(--sd-fg-2); }
+.sd-flow-subject .sd-cs { vertical-align: -3px; }
+.sd-flow-subject .sd-linkbtn { display: flex; align-items: center; gap: 4px; text-align: left; }
+.sd-dialog:has(.sd-flow-subject) { width: min(620px, calc(100vw - 32px)); }
+/* The strip already says what comes next, so the drawer's own Ship button steps aside. */
+.sd-drawer:has(.sd-flow) .sd-ship { display: none; }
+@container (max-width: 460px) {
+  .sd-flow-act, .sd-flow-act .sd-btn { flex: 1 1 100%; justify-content: center; }
+}

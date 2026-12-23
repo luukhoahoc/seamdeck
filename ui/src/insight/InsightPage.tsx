@@ -52,6 +52,7 @@ import {
 import { type FoundProject, coreApi } from "../core/api";
 import { copyThen } from "../host/clipboard";
 import { useHost } from "../host/context";
+import { FlowStrip } from "./FlowStrip";
 import { useAsk } from "./ask";
 import { INTL, TranslateProvider, useT } from "../i18n";
 import { FlowsTab } from "./FlowsTab";
@@ -1042,6 +1043,7 @@ function Dossier(props: {
             ) : null}
           </div>
         </header>
+        <FlowStrip api={api} project={props.project} topic={topic} stamp={props.stamp} />
         <div className="sd-proofrow">
           <ProofBar n={n} />
           <div className="sd-legend">
@@ -2168,7 +2170,7 @@ function ChecksTab(props: {
           {toVerify.length ? (
             <button
               type="button"
-              className="sd-btn sd-btn-primary"
+              className={ins.delivery ? "sd-btn" : "sd-btn sd-btn-primary"}
               title={t("ins.handHint")}
               onClick={() => void ask(props.project, { topic: ins.topic, ask: "verify", ids: toVerify.map((c) => c.id), env: props.env })}
             >

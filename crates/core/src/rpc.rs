@@ -14,10 +14,11 @@ use serde_json::{Value, json};
 
 use crate::context::Selector;
 use crate::language::{self, Language};
+use crate::model::{Actor, ActorKind, ApprovalVia};
 use crate::work::config::{self, WorkConfig};
 use crate::work::guard::{Auth, HttpRequest};
 use crate::work::{WorkError, list_cache, transport};
-use crate::{export, files, gate, insight, prompt};
+use crate::{export, files, flow, gate, insight, prompt};
 
 /// Version of this contract (BR-X02). Adapters declare the range they speak, e.g. `>=1.0 <2`.
 pub const API_VERSION: &str = "1.0.0";
@@ -81,7 +82,7 @@ impl From<WorkError> for RpcError {
     }
 }
 
-pub const METHODS: [&str; 28] = [
+pub const METHODS: [&str; 29] = [
     "ping",
     "os.notify",
     "os.copy",
@@ -109,6 +110,7 @@ pub const METHODS: [&str; 28] = [
     "insight.export",
     "insight.shipPrompt",
     "insight.flowPrompt",
+    "insight.approve",
     "insight.language",
 ];
 
@@ -454,6 +456,27 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 language::load(&ctx.config_path),
             )?;
             Ok(json!({"text": text}))
+        }
+        // The person pressed the button. `subject` is what they were shown, so a topic that has
+        // changed since is refused (AC-9).
+        "insight.approve" => {
+            let gate = serde_json::from_value(params["gate"].clone())
+                .map_err(|_| RpcError::params("gate must be direction, plan, proof or final"))?;
+            let project = project(params)?;
+            let topic = str_param(params, "topic")?;
+            let change = flow::Change::Approve {
+                gate,
+                quote: None,
+                subject: Some(str_param(params, "subject")?.to_owned()),
+            };
+            let by = Actor {
+                kind: ActorKind::Human,
+                name: None,
+                harness: None,
+                session: None,
+            };
+            flow::record(&project, topic, change, ApprovalVia::Panel, by)?;
+            Ok(json!({"flow": flow::topic_state(&project, topic)?}))
         }
         "insight.language" => {
             // The language Insight is written in; `language: null` follows the chat.

@@ -13,7 +13,7 @@ const RPC_METHODS = new Set([
   'work.config.import', 'work.host.set', 'work.check', 'work.audit.list', 'insight.projects',
   'insight.read', 'insight.file', 'insight.stale', 'insight.forRef', 'insight.coverage',
   'insight.delete', 'insight.gate', 'insight.export', 'insight.shipPrompt',
-  'insight.flowPrompt',   'insight.language',
+  'insight.flowPrompt', 'insight.approve',   'insight.language',
 ]);
 
 function hostId(appName) {
