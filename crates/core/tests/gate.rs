@@ -455,6 +455,8 @@ fn ship_prompt_without_a_topic_asks_to_create_one() {
     let (level, topic) = (text.find("pick a level"), text.find("insight.json"));
     assert!(level.is_some() && level < topic, "{text}");
     assert!(text.contains("Quick: small, clear and easy to undo. Do not create a topic."));
+    // Found with a real agent: a docstring typo in login.py was sized Standard.
+    assert!(text.contains("A typo, a comment or a wording fix is Quick wherever the file is."));
     assert!(
         !text.contains("seamdeck_record_check"),
         "no later step: {text}"

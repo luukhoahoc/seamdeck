@@ -148,8 +148,8 @@ fn start_text(reference: &str, cwd: &str) -> String {
     format!(
         "There is no topic for {reference} in docs/insights/ yet. Read the issue and the code it touches (cwd \"{cwd}\"), then pick a level and tell me which one and why, in one line:
 
-- Quick: small, clear and easy to undo. Do not create a topic. Do the work, prove it, and report what you ran and what it printed.
-- Standard: several parts, or anything that touches permissions, sign-in, money or stored data, however small.
+- Quick: small, clear and easy to undo. Do not create a topic. Do the work, prove it, and report what you ran and what it printed. A typo, a comment or a wording fix is Quick wherever the file is.
+- Standard: several parts, or any change to how permissions, sign-in, money or stored data behave, however small.
 - Full: a new direction, several modules, or a part that may not work.
 
 For Standard or Full, write the spec only, no code yet:
