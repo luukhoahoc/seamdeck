@@ -347,6 +347,7 @@ describe("Work list cache", () => {
     await act(async () => refresh.resolve());
     await screen.findByRole("button", { name: /Fix login \(fresh\)/ });
     expect(modes).toEqual(["prefer", "prefer", "refresh", "refresh"]);
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Refresh" }).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(modes).toEqual(["prefer", "prefer", "refresh", "refresh", "refresh", "refresh"]));
   });
@@ -414,6 +415,7 @@ describe("Work list cache", () => {
     } });
     renderApp(host, "#/v/v1");
     const card = await screen.findByRole("button", { name: /Fix login/ });
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Refresh" }).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(modes).toEqual(["prefer", "refresh"]);
     fireEvent.keyDown(card, { key: "ArrowRight", altKey: true });
