@@ -57,6 +57,7 @@ seamdeck init
 | `seamdeck validate` | Can the next agent read the topic files? |
 | `seamdeck gate --mode lite` | Are there known failures or open blockers? |
 | `seamdeck gate` | Does passing evidence cover the changed files too? |
+| `seamdeck flow --topic T` | Which step is this work at, and whose turn is it? |
 | `seamdeck export --format mr` | What checks can I paste into the review? |
 | `seamdeck export --format csv` | What can I hand to QA? |
 | `seamdeck ladder <rev>` | Which branches and release tags contain a commit. UAT stays unknown |
@@ -160,7 +161,16 @@ Ask the agent to call `seamdeck_map` before exploring and `seamdeck_context` whe
 - `seamdeck_record_check` records what passed or failed, with evidence and a commit.
 - `seamdeck_record_affect` updates one place a decision touches, once it is in sync or ruled out.
 - `seamdeck_record_open_item` leaves a question for a person.
+- `seamdeck_record_flow` moves a topic through its project flow.
 - `seamdeck_gate` checks the branch before the agent reports completion.
+
+### Project flow
+
+Work that is more than a quick fix can follow one flow: spec, build, verify, review. The **Standard** level asks for your approval of the direction and of the result. **Full** adds a plan, and has the riskiest part built and approved before the rest. A typo needs neither, and topics without a flow work as before.
+
+The topic page, the issue drawer and the merge request drawer show the current step, whose turn it is and one next action. Prompts are placed in your composer or copied. Seamdeck never runs an agent, and a host that can only send asks you first.
+
+The session that built the work can't review it. The agent starts a fresh subagent, fixes what it finds, then starts another one. An approval stops counting when the brief or the meaning of a check changes, and a review when the covered code does. These records are a trace, not a lock: anyone who can edit the repository can edit them.
 
 These tools can update repository files. Invalid updates leave the file unchanged. Tracker permissions are separate: enable writes per host in **Settings → Hosts** or with `seamdeck host <id> --write on`. Changes are audited. Keep tracker credentials out of Git. Launchers that need them can read an owner-only `~/.config/seamdeck/secrets.env` (mode `600`).
 

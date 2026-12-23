@@ -39,6 +39,7 @@ The plugin's `.mcp.json` starts both servers over stdio. Restart or reload plugi
 - `seamdeck_record_decision`: append a settled decision.
 - `seamdeck_record_check`: record a verified self-verdict with evidence and commit.
 - `seamdeck_record_open_item`: add or resolve a question, assumption, blocker, or risk.
+- `seamdeck_record_flow`: move a topic through its project flow (level, plan, approval, review, release).
 - `seamdeck_gate`: check topic validity, blockers, checks, and diff coverage before completion.
 
 The MCP server defaults to the repository where it starts. To target a different checkout, pass its absolute path as the tool's `cwd` argument. Writes are limited to that repository's `docs/insights/` and are validated before saving.

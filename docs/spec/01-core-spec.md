@@ -186,6 +186,8 @@ flowchart LR
 | `insight.file {project, path}` (evidence) | read, chỉ trong `docs/insights/` | `controller.py:133` |
 | `insight.stale {project, topic}` | read (`git log`) | `controller.py:186` |
 | `insight.forRepo {remote}` (checklist MR) | read | `controller.py:209` |
+| `insight.flowPrompt {project, topic, ask, ids?, env?, mr?}` | read, trả text prompt | `prompt.rs` |
+| `insight.approve {project, topic, gate, subject}` | ghi 1 lượt duyệt; từ chối khi `subject` đã cũ (BR-I16) | `flow.rs` |
 | `insight.delete {project, file}` | chỉ khi `insight.delete` bật | `work.rs:349` |
 | `ping` → `{version, features, capabilities}` | — | `controller.py:420` |
 
@@ -240,7 +242,7 @@ stateDiagram-v2
 ### 4.7 Data lifecycle
 
 - `work.json`: tạo khi lưu view đầu tiên; migrate 1 lần từ `omp.work.*` (omp localStorage) và `localStorage` Codex; không bao giờ chứa token.
-- File Insight: agent tạo và sửa; panel chỉ đọc (mặc định); `runs[]` append-only; git là audit trail.
+- File Insight: agent tạo và sửa; panel chỉ đọc (mặc định), trừ nút duyệt của quy trình (`insight.approve`, BR-I16); `runs[]` append-only; git là audit trail.
 - Evidence: `docs/insights/evidence/<topic>/<case-id>.*`; retention theo git của project.
 
 ### 4.8 Ngôn ngữ và đóng gói (D3: Rust)
@@ -325,6 +327,8 @@ seamdeck/
 - **BR-I12** `environments.json` không được có password/token; core từ chối hiển thị field tên `password|token|secret` (hiện `***`).
 - **BR-I13** ~~SUPERSEDED (xem `02` BR-N, `03` BR-Q)~~ Ghép MR với topic theo thứ tự: REQ id trong title/branch/description của MR > file đổi chứa slug > từ trùng với title case.
 - **BR-I14** Stale: liệt kê commit đã đổi file có tên chứa slug hoặc từ đầu title, tính từ lúc file topic được ghi (chỉ `git log`, read-only).
+- **BR-I16** Quy trình của topic (`delivery`, quyết định S12 đến S15 ở `05`): core suy ra bước hiện tại từ file và git, không ai tự đặt bước. Người dùng duyệt bằng nút trên trang (`via: panel`) hoặc bằng lời do agent ghi lại (`via: quote`). Nút duyệt là đường ghi duy nhất của panel ngoài `insight.delete`: hiện nội dung sẽ duyệt, hỏi lại một lần, và chỉ thêm vào `approvals`.
+- **BR-I17** Mọi prompt giao việc cho agent do core viết (`prompt.rs`), UI chỉ xin và đưa vào chat theo BR-X04.
 - **BR-I15** Làm mới: có file watcher thì dùng, không thì poll 4 s; đang mở panel mới poll.
 
 ### 5.3 CLI tools

@@ -15,7 +15,7 @@ The exact shape is the JSON Schema `schema/insight.schema.json` (generated, do n
 ## With the seamdeck MCP server
 
 If the tools `seamdeck_map`, `seamdeck_context`, `seamdeck_record_decision`, `seamdeck_record_check`,
-`seamdeck_record_open_item`, `seamdeck_record_affect` and `seamdeck_gate` are available, prefer them over editing the file by hand. Call
+`seamdeck_record_open_item`, `seamdeck_record_affect`, `seamdeck_record_flow` and `seamdeck_gate` are available, prefer them over editing the file by hand. Call
 `seamdeck_map` before you list folders or grep to find your way: it gives the modules, entry
 files, where tests and docs live, in a few hundred tokens; pass `module` for one module's files.
 `docs/insights/base.json` and `MAP.md` are written by `seamdeck init`; do not edit them by hand
@@ -79,6 +79,13 @@ their agents.
 
 `seamdeck_context` also returns `related_decisions`: decisions of other topics about the files you
 pass in `files` (default: what the branch changed). Read them before you change those files.
+
+## Project flow (`delivery`)
+
+`delivery` holds the level, the plan, the approvals, the review and the release of a topic. Write it
+only through `seamdeck_record_flow` (or `seamdeck flow --topic T --record JSON`), never by hand: an
+approval is tied to a hash of what the person saw, and `builders` lists every session that recorded a
+check. A topic without `delivery` stays valid and has no flow. Steps and review: skill `seamdeck-ship`.
 
 ## Charts
 
