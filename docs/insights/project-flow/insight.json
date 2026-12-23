@@ -1,0 +1,320 @@
+{
+  "brief": {
+    "goal": "Quy trình dự án có bước rõ ràng, có người duyệt đúng chỗ và gate phát hiện phần còn thiếu.",
+    "in_scope": [
+      "Luồng Standard và Full trong core và gate.",
+      "Prompt, công cụ ghi nhận, giao diện và tích hợp host.",
+      "Tương thích topic cũ không có delivery."
+    ],
+    "out_of_scope": [
+      "Tự chạy agent hoặc tự gửi tin.",
+      "Phát hành phiên bản mới."
+    ]
+  },
+  "checks": [
+    {
+      "automated": "crates/core/tests/delivery.rs",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+      },
+      "checked_at": "2026-12-23T14:35:35Z",
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "covers": [
+        "crates/core/src/context.rs",
+        "crates/core/src/delivery.rs",
+        "crates/core/src/flow.rs",
+        "crates/core/src/lib.rs",
+        "crates/core/src/model.rs",
+        "crates/core/tests/delivery.rs"
+      ],
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "how": "1. Chạy `cargo test -p seamdeck-core --test delivery`.\n2. Đối chiếu từng bước, lượt chờ và danh sách thiếu trong kết quả test.",
+      "id": "CHK-FLOW-01",
+      "layer": "be",
+      "status": "pass",
+      "text": "Core chọn đúng bước, người cần làm và phần còn thiếu ở Standard và Full."
+    },
+    {
+      "automated": "crates/core/tests/gate.rs",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+      },
+      "checked_at": "2026-12-23T14:35:36Z",
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "covers": [
+        "crates/core/src/gate.rs",
+        "crates/core/src/validate.rs",
+        "crates/core/tests/gate.rs",
+        "crates/cli/tests/flow.rs"
+      ],
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "how": "1. Chạy `cargo test -p seamdeck-core --test gate` và `cargo test -p seamdeck-cli --test flow`.\n2. Kiểm tra ca topic cũ, các vi phạm gate và cách sửa được nêu.",
+      "id": "CHK-FLOW-02",
+      "layer": "be",
+      "status": "pass",
+      "text": "Gate giữ tương thích topic cũ và báo đủ lỗi khi duyệt, review hoặc check chưa đạt."
+    },
+    {
+      "automated": "crates/mcp/tests/mcp.rs",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+      },
+      "checked_at": "2026-12-23T14:35:36Z",
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "covers": [
+        "crates/cli/src/main.rs",
+        "crates/core/src/rpc.rs",
+        "crates/mcp/src/lib.rs",
+        "crates/mcp/tests/mcp.rs"
+      ],
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "how": "1. Chạy `cargo test -p seamdeck-mcp --test mcp` và `cargo test -p seamdeck-cli --test flow`.\n2. Kiểm tra thao tác ghi, lỗi đầu vào và nội dung file trước/sau khi từ chối.",
+      "id": "CHK-FLOW-03",
+      "layer": "be",
+      "status": "pass",
+      "text": "CLI và MCP ghi luồng, từ chối review không hợp lệ và giữ nguyên file khi thao tác bị từ chối."
+    },
+    {
+      "automated": "crates/core/tests/prompt.rs",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+      },
+      "checked_at": "2026-12-23T14:35:36Z",
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "covers": [
+        "crates/core/src/prompt.rs",
+        "crates/core/tests/prompt.rs"
+      ],
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "how": "1. Chạy `cargo test -p seamdeck-core --test prompt`.\n2. Kiểm tra prompt theo bước và tìm prompt viết tay trong `ui/src`.",
+      "id": "CHK-FLOW-04",
+      "layer": "be",
+      "status": "pass",
+      "text": "Prompt đến từ core, chỉ nêu việc của bước hiện tại và không nhận đường dẫn làm bằng chứng."
+    },
+    {
+      "automated": "ui/test/insight.test.tsx",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+      },
+      "checked_at": "2026-12-23T14:35:36Z",
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "covers": [
+        "ui/src/deck.css",
+        "ui/src/i18n/en.ts",
+        "ui/src/i18n/vi.ts",
+        "ui/src/i18n/zh.ts",
+        "ui/src/insight/FlowStrip.tsx",
+        "ui/src/insight/InsightForRef.tsx",
+        "ui/src/insight/InsightPage.tsx",
+        "ui/src/insight/ask.ts",
+        "ui/src/insight/model.ts",
+        "ui/src/mcp-app/entry.ts",
+        "ui/src/mcp-app/full.tsx",
+        "ui/test/insight.test.tsx"
+      ],
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "how": "1. Chạy `pnpm --dir ui test -- insight.test.tsx`.\n2. Kiểm tra hiển thị, mở nội dung duyệt, ghi nhận và tải lại trạng thái trong test giao diện.",
+      "id": "CHK-FLOW-05",
+      "layer": "fe",
+      "status": "pass",
+      "text": "Topic, Issue và MR hiển thị đúng bước, người đang chờ và một việc chính; thao tác duyệt cập nhật giao diện."
+    },
+    {
+      "automated": "schema/insight.schema.json",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+      },
+      "checked_at": "2026-12-23T14:35:36Z",
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "covers": [
+        "Cargo.toml",
+        "crates/core/Cargo.toml",
+        "schema/insight.schema.json",
+        "schema/ts/Approval.ts",
+        "schema/ts/ApprovalGate.ts",
+        "schema/ts/ApprovalVia.ts",
+        "schema/ts/Delivery.ts",
+        "schema/ts/DeliveryPlan.ts",
+        "schema/ts/DeliveryTask.ts",
+        "schema/ts/Insight.ts",
+        "schema/ts/Level.ts",
+        "schema/ts/Review.ts",
+        "schema/ts/ReviewVerdict.ts",
+        "ui/package.json",
+        "ui/scripts/build.mjs",
+        "hosts/antigravity/plugin.json",
+        "hosts/claude-code/.claude-plugin/plugin.json",
+        "hosts/claude-desktop/manifest.json",
+        "hosts/codex/plugin/.codex-plugin/plugin.json",
+        "hosts/openchamber/package.json",
+        "hosts/vscode/package.json"
+      ],
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "how": "1. Chạy kiểm tra schema và build các gói bị thay đổi.\n2. Xác nhận kiểu dữ liệu, phiên bản và manifest đều hợp lệ.",
+      "id": "CHK-FLOW-06",
+      "layer": "any",
+      "status": "pass",
+      "text": "Schema và các gói phát hành nhận diện được dữ liệu flow mới."
+    },
+    {
+      "automated": "test/hermes-bridge.py",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+      },
+      "checked_at": "2026-12-23T14:35:36Z",
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "covers": [
+        "hosts/vscode/server.js",
+        "test/hermes-bridge.py"
+      ],
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "how": "1. Chạy `npm --prefix hosts/vscode test` và `python3 test/hermes-bridge.py target/debug/seamdeck`.\n2. Xác nhận thao tác host chỉ hiển thị hoặc hỏi trước khi gửi.",
+      "id": "CHK-FLOW-07",
+      "layer": "any",
+      "status": "pass",
+      "text": "Tích hợp host và cầu nối kiểm tra luồng mà không tự chạy agent hoặc tự gửi tin."
+    },
+    {
+      "automated": "crates/core/tests/delivery.rs",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+      },
+      "checked_at": "2026-12-23T14:35:36Z",
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "covers": [
+        "crates/core/src/context.rs",
+        "crates/core/src/model.rs",
+        "crates/core/src/validate.rs",
+        "crates/core/tests/delivery.rs",
+        "crates/core/tests/gate.rs",
+        "crates/core/tests/prompt.rs"
+      ],
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "how": "1. Chạy `cargo test -p seamdeck-core --test delivery` và `cargo test -p seamdeck-core --test prompt`.\n2. Kiểm tra ca tương thích topic chưa có delivery và dữ liệu Insight cũ.",
+      "id": "CHK-FLOW-08",
+      "layer": "be",
+      "status": "pass",
+      "text": "Hỗ trợ quy trình không làm hỏng cách đọc và kiểm tra Insight đang có."
+    }
+  ],
+  "decisions": [],
+  "delivery": {
+    "approvals": [
+      {
+        "at": "2026-12-23T14:31:38Z",
+        "gate": "direction",
+        "quote": "Tiếp tục đi",
+        "subject": "sha256:9508655e2506b47af137cc2eee368c636d5d300d30376401080623a63128996b",
+        "via": "quote"
+      },
+      {
+        "at": "2026-12-23T14:44:31Z",
+        "gate": "final",
+        "quote": "Duyệt nhé, commit push luôn đi Lia",
+        "subject": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+        "via": "quote"
+      }
+    ],
+    "builders": [
+      "01a2a352-5b6a-7c80-8e54-b51b0f5c6221"
+    ],
+    "level": "standard",
+    "reason": "Kế hoạch và phần rủi ro nhất đã được duyệt khi xây dựng; topic này dùng để kiểm chứng, review và duyệt tính năng đã hoàn tất.",
+    "review": {
+      "at": "2026-12-23T14:41:20Z",
+      "by": {
+        "harness": "codex-mcp-client",
+        "kind": "agent",
+        "session": "01a2a354-c14e-7540-bb9a-5f128dd89692"
+      },
+      "commit": "e0ba8ce79bc4c6b325d921808915f6d94b011249",
+      "evidence": [
+        "https://github.com/luukhoahoc/seamdeck/actions/runs/51322984351"
+      ],
+      "findings": [],
+      "verdict": "pass"
+    }
+  },
+  "flows": [
+    {
+      "kind": "main",
+      "steps": [
+        {
+          "action": "Chọn mức và xem việc của bước hiện tại",
+          "result": "Biết agent hay người cần làm gì tiếp theo",
+          "screen": "Topic hoặc lời nhắc công việc"
+        },
+        {
+          "action": "Hoàn tất check và duyệt theo yêu cầu",
+          "result": "Gate cập nhật bước khi đủ điều kiện",
+          "screen": "Topic"
+        },
+        {
+          "action": "Mở thanh quy trình và thao tác duyệt bằng bàn phím hoặc nút",
+          "result": "Thấy bước, người đang chờ và một việc chính",
+          "screen": "Topic, Issue hoặc MR"
+        },
+        {
+          "action": "Giao diện đọc lại trạng thái mới",
+          "result": "Thanh quy trình đổi bước mà không cần tải lại trang",
+          "screen": "Sau khi duyệt"
+        }
+      ],
+      "title": "Theo luồng Standard hoặc Full"
+    },
+    {
+      "kind": "error",
+      "steps": [
+        {
+          "action": "Kiểm tra topic có check, kế hoạch hoặc lượt duyệt còn thiếu",
+          "result": "Báo vi phạm kèm cách khắc phục",
+          "screen": "Gate"
+        },
+        {
+          "action": "Thử tiếp tục khi lượt duyệt hoặc review đã cũ",
+          "result": "Giữ ở bước cần xử lý và chỉ rõ phần còn thiếu",
+          "screen": "Thanh quy trình"
+        }
+      ],
+      "title": "Thiếu yêu cầu hoặc duyệt"
+    }
+  ],
+  "language": "vi",
+  "open_items": [],
+  "refs": [],
+  "topic": "FLOW",
+  "version": 1
+}
