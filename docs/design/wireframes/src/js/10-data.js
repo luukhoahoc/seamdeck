@@ -2,7 +2,7 @@
  * and Work items are invented to exercise every state (the fixture has no receipts, they come from GitLab). */
 const HEAD = '3f2a9c1';
 const MR_HEAD = 'c41e7aa';
-const ME = 'hoclk';
+const ME = 'sam';
 
 /* qc: {v:'pass'|'fail'|'blocked', by, at, src, url, note, commit} */
 const TOPICS = {
@@ -60,8 +60,8 @@ const TOPICS = {
   BD: { id: 'BD', slug: 'broken-draft', title: 'broken-draft', refs: [], updated: '—', harness: '—', broken: true },
 };
 const EXTRA_TOPICS = [
-  { id: 'PV', slug: 'payroll-v2', title: 'Payroll v2 reconciliation', refs: ['crm#210', 'crm!188'], updated: '1d ago', counts: { ok: 9, wait: 3, rej: 1, blk: 1, fail: 0, nv: 6, retired: 2 }, stale: 2, nonCode: true },
-  { id: 'EF', slug: 'einvoice-fulfillment', title: 'E-invoice fulfillment', refs: ['crm#164'], updated: '3d ago', counts: { ok: 14, wait: 4, rej: 0, blk: 0, fail: 1, nv: 3, retired: 0 }, stale: 5 },
+  { id: 'PV', slug: 'payroll-v2', title: 'Payroll v2 reconciliation', refs: ['shop#210', 'shop!188'], updated: '1d ago', counts: { ok: 9, wait: 3, rej: 1, blk: 1, fail: 0, nv: 6, retired: 2 }, stale: 2, nonCode: true },
+  { id: 'EF', slug: 'order-fulfillment', title: 'Order fulfillment', refs: ['shop#164'], updated: '3d ago', counts: { ok: 14, wait: 4, rej: 0, blk: 0, fail: 1, nv: 3, retired: 0 }, stale: 5 },
 ];
 /* counts per topic, derived from checks where present */
 function overall(c) {
@@ -92,14 +92,14 @@ const ISSUES = [
   { key: 'demo#18', n: 18, title: 'Export the monthly report as CSV', labels: ['finance', 'fe'], who: ['mai', 'linh'], status: 'review', prio: 'P2', due: 'Dec 16', topic: 'EX', ago: '5h', comments: 7 },
   { key: 'demo#25', n: 25, title: 'Weekly email digest of unread notifications', labels: ['notifications'], who: [], status: 'backlog', prio: 'P3', topic: 'DG', ago: '9d' },
   { key: 'demo#9', n: 9, title: 'Admin screen: unlock a locked account', labels: ['fe', 'auth'], who: [], status: 'backlog', prio: 'P3', ago: '12d' },
-  { key: 'demo#40', n: 40, title: 'Seed 50k-row dataset on the test environment', labels: ['infra'], who: ['hoclk'], status: 'backlog', prio: 'P2', due: 'Dec 13', ago: '1d' },
+  { key: 'demo#40', n: 40, title: 'Seed 50k-row dataset on the test environment', labels: ['infra'], who: ['sam'], status: 'backlog', prio: 'P2', due: 'Dec 13', ago: '1d' },
   { key: 'demo#6', n: 6, title: 'Move session store to Redis', labels: ['infra', 'be'], who: ['tuan'], status: 'done', prio: 'P2', ago: '3d', closed: true },
 ];
 const STATUS_ORDER = [['doing', 'In progress'], ['review', 'In review'], ['backlog', 'Backlog'], ['done', 'Done']];
 const MRS = [
   { key: 'demo!41', title: 'feat(export): CSV export for the monthly report', branch: 'feat/csv-export', who: ['linh'], pipe: 'success', state: 'open', ci: 'success', mergeable: true, ago: '4h', topic: 'EX', diff: '+212 −9', files: 5 },
   { key: 'demo!37', title: 'feat(auth): lock account after 5 failed logins', branch: 'feat/login-lockout', who: ['tuan'], pipe: 'failed', state: 'open', ci: 'failed', mergeable: false, ago: '2d', topic: 'RL', diff: '+388 −41', files: 9 },
-  { key: 'demo!44', title: 'chore(deps): bump pino to 10.1', branch: 'chore/pino', who: ['hoclk'], pipe: 'running', state: 'open', ci: 'running', mergeable: false, ago: '20m', diff: '+4 −4', files: 2, draft: true },
+  { key: 'demo!44', title: 'chore(deps): bump pino to 10.1', branch: 'chore/pino', who: ['sam'], pipe: 'running', state: 'open', ci: 'running', mergeable: false, ago: '20m', diff: '+4 −4', files: 2, draft: true },
   { key: 'demo!33', title: 'fix(session): rotate id on login', branch: 'fix/session-rotate', who: ['linh'], pipe: 'success', state: 'merged', ago: '6d', diff: '+57 −12', files: 3 },
 ];
 const PIPES = [

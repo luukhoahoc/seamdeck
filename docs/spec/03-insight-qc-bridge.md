@@ -180,7 +180,7 @@ Khả năng có sẵn trên máy sếp (đã kiểm `command -v` / env): `glab` 
 
 | | Nội dung |
 |---|---|
-| **Cohort** | 1 topic thật (e-invoice, convert từ `.omp/insights`) + 1 QC tự nguyện + 2 tuần |
+| **Cohort** | 1 topic thật (convert từ `.omp/insights`) + 1 QC tự nguyện + 2 tuần |
 | **Tín hiệu theo dõi** | KPI mục 8, cùng 1 câu hỏi cho QC cuối mỗi tuần: "Tuần này bạn bỏ qua được bao nhiêu case vì dev đã có bằng chứng?" |
 | **Rollback** | Insight chỉ đọc. Xoá `docs/insights/<topic>` hoặc ngừng comment là quay về như cũ. Không đụng tool của QC |
 | **Mở rộng** | Đạt North Star thì thêm 2 QC. Tool nào chiếm > 1/3 số biên nhận đến từ bảng dán lại thì cân nhắc làm connector cho tool đó (Phase 3) |
@@ -224,7 +224,7 @@ Khả năng có sẵn trên máy sếp (đã kiểm `command -v` / env): `glab` 
 - ID `CHK-<TOPIC>-NN` + cú pháp comment mục 4.3: **chốt** (one-way door).
 - Q-3 bằng chứng là **URL**, không nhị phân trong repo. Q-4 QC `pass` **không bắt buộc** bằng chứng, `fail` **bắt buộc**.
 - Q-1, Q-2, Q-5, Q-6, Q-7: theo đề xuất.
-- Pilot: 1 topic e-invoice, 1 QC, 2 tuần. **Tên QC chưa chọn.**
+- Pilot: 1 topic thật, 1 QC, 2 tuần. **Tên QC chưa chọn.**
 
 ### Câu hỏi gốc
 1. Format ID `CHK-<TOPIC>-NN` và cú pháp comment ở mục 4.3 (là **one-way door**).

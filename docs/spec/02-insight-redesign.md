@@ -13,16 +13,16 @@ Test case dạng "kịch bản từng bước", như cách Insight đang làm, *
 
 ## 2. Bằng chứng từ dữ liệu thật
 
-Trên máy sếp chỉ có đúng **1 bộ** dữ liệu Insight: `<app-repo>/.omp/insights/` (topic e-invoice). Tui đã dò toàn bộ ổ đĩa, không có `docs/insights/` ở repo nào.
+Trên máy sếp chỉ có đúng **1 bộ** dữ liệu Insight: `<app-repo>/.omp/insights/` (1 topic pilot). Tui đã dò toàn bộ ổ đĩa, không có `docs/insights/` ở repo nào.
 
 | Đo | Kết quả | Ý nghĩa |
 |---|---|---|
 | Số test case | 136 (2 case/requirement, 68 requirement) | Một spec tạo ra 136 kịch bản. Không ai đọc hết |
-| Kích thước | `testcases/einvoice.json` 100 KB, lớn gần gấp đôi spec `docs/einvoice.json` 57 KB | Phần test còn nặng hơn phần cần hiểu |
+| Kích thước | `testcases/<topic>.json` 100 KB, lớn gần gấp đôi spec `docs/<topic>.json` 57 KB | Phần test còn nặng hơn phần cần hiểu |
 | Đã chạy | **0 case có `runs`**. 89 `untested`, 47 `blocked` | Chưa lần nào dùng tới phần run history, regressed, flaky |
-| Case viết theo API BE | 54% case có bước `GET/POST/PUT…` gọi endpoint CRM | Với dev FE thì đó là test của BE, giải thích vì sao sếp "không biết coi để làm gì" |
+| Case viết theo API BE | 54% case có bước `GET/POST/PUT…` gọi endpoint BE | Với dev FE thì đó là test của BE, giải thích vì sao sếp "không biết coi để làm gì" |
 | Lý do `blocked` | Phần lớn là thiếu môi trường, quyền, seed data, hoặc BE chưa có (vd. "Cần mock server", "403 thiếu quyền ghi", "Cần Backend bổ sung bảng…") | Đây là **việc cần ai đó xử lý**, không phải trạng thái test. Đang bị giấu trong 47 dòng test |
-| Kết quả đã kiểm bị lạc chỗ | Vài `blockedReason` ghi "Đã xác nhận nhánh âm 400 CRM-400-316…" | Đã kiểm một phần nhưng không có run, không có evidence: thông tin có giá trị nằm sai chỗ |
+| Kết quả đã kiểm bị lạc chỗ | Vài `blockedReason` ghi "Đã xác nhận nhánh âm 400 (mã lỗi BE)…" | Đã kiểm một phần nhưng không có run, không có evidence: thông tin có giá trị nằm sai chỗ |
 | Chia sẻ | `.omp/` nằm trong `.gitignore` (dòng 43) | Ngoài máy sếp không ai thấy. BE, QC, BA không dùng được |
 | Lần sửa cuối | 2026-11-12, đứng yên gần 4 tuần | |
 
@@ -77,10 +77,10 @@ flowchart LR
 | | Test case cũ | Check mới |
 |---|---|---|
 | Đơn vị | 1 kịch bản (precondition + steps + expected) | 1 điều phải đúng, thường 1 check/AC |
-| Ví dụ | TC-EF-01 và TC-EF-02 cho REQ-EF-01, mỗi cái 2 bước API | `CHK-EF-01` "Confirm đơn gói HĐĐT tạo đúng 1 fulfillment EINVOICE_PROVISIONING", `layer: be`, `how: API` |
+| Ví dụ | TC-EF-01 và TC-EF-02 cho REQ-EF-01, mỗi cái 2 bước API | `CHK-EF-01` "Confirm đơn tạo đúng 1 fulfillment", `layer: be`, `how: API` |
 | Bị chặn | `status: blocked` + `blockedReason` | `status: not_verified` + link tới open item `OI-03 blocker owner: BE "cần mock server"` |
 | Có kết quả | `runs[]` append (chưa dùng lần nào) | Lần kiểm cuối + `commit` + `evidence`. Lịch sử xem trong git log của file |
-| Kiểm lặp lại | Chạy lại kịch bản bằng tay | `automated: apps/crm/.../confirm.test.ts`, CI chạy |
+| Kiểm lặp lại | Chạy lại kịch bản bằng tay | `automated: apps/web/.../confirm.test.ts`, CI chạy |
 | Edge case | 51 case `edge` riêng lẻ | Gộp vào check của AC, hoặc thành check riêng nếu là AC thật. Phần còn lại là việc exploratory của QC |
 
 ### 5.2 Mỗi vị trí nhìn cùng dữ liệu theo cách riêng (lens)
@@ -118,7 +118,7 @@ Giữ đủ 5 khối, chỉ đổi nghĩa của Checks:
 
 ## 7. Acceptance criteria
 
-- **AC-N01** Given topic e-invoice convert từ dữ liệu cũ, When mở lens Build với `layer = fe`, Then chỉ thấy check FE và open item chặn chúng, không thấy check chỉ gọi API BE.
+- **AC-N01** Given topic pilot convert từ dữ liệu cũ, When mở lens Build với `layer = fe`, Then chỉ thấy check FE và open item chặn chúng, không thấy check chỉ gọi API BE.
 - **AC-N02** Given check `pass` không có evidence, Then panel hiện `not_verified` + "thiếu bằng chứng".
 - **AC-N03** Given 47 case `blocked` cũ, When đọc qua BR-N12, Then số open item `blocker` = số `blockedReason` khác nhau, mỗi cái trỏ đúng check của requirement tương ứng.
 - **AC-N04** Given open item `resolved` không có `resolution`, Then panel báo lỗi dữ liệu ở đúng item đó.

@@ -19,8 +19,8 @@ function side(active, o = {}) {
     <div class="sd-side-group"><div class="sd-side-label">Insight</div>
       ${nav('topics', active, 'shield', 'Topics', cnt(6))}${nav('attn', active, 'warn', 'Needs attention', `<span class="sd-badge sd-bad">${attn}</span>`)}</div>
     <div class="sd-side-group"><div class="sd-side-label">Connections</div>
-      <button type="button" class="sd-nav sd-conn"><span class="sd-dot sd-dot-ok"></span><span class="sd-nav-text">GitLab</span><span class="sd-nav-count sd-ellipsis">@hoclk</span></button>
-      <button type="button" class="sd-nav sd-conn"><span class="sd-dot ${o.connBad ? 'sd-dot-bad' : 'sd-dot-ok'}"></span><span class="sd-nav-text">Linear</span><span class="sd-nav-count sd-ellipsis">${o.connBad ? 'sign-in failed' : 'hoc@hilo'}</span></button>
+      <button type="button" class="sd-nav sd-conn"><span class="sd-dot sd-dot-ok"></span><span class="sd-nav-text">GitLab</span><span class="sd-nav-count sd-ellipsis">@sam</span></button>
+      <button type="button" class="sd-nav sd-conn"><span class="sd-dot ${o.connBad ? 'sd-dot-bad' : 'sd-dot-ok'}"></span><span class="sd-nav-text">Linear</span><span class="sd-nav-count sd-ellipsis">${o.connBad ? 'sign-in failed' : 'sam@acme'}</span></button>
       <button type="button" class="sd-nav">${ico('plus')}<span class="sd-nav-text">Add connection</span></button></div>
   </div><div class="sd-side-foot">${nav('settings', active, 'sliders', 'Settings')}<div class="sd-mode"><span class="sd-dot ${write ? 'sd-dot-ok' : ''}"></span>${write ? 'Can write' : 'Read-only'} · ${esc(host)}</div></div></nav>`;
 }

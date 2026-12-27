@@ -24,7 +24,7 @@ const LAYOUTS = [['list', 'List', 'list'], ['board', 'Board', 'board'], ['timeli
 function workApp(o) {
   return app({ nav: o.nav || 'v1', write: o.write, host: o.host, main: `<div class="sd-pane-wrap">${o.head}${o.body}</div>`, overlay: o.overlay || '', banner: o.banner });
 }
-function issuesPage({ layout = 'list', body, write = true, overlay = '', banner = '', detail = '', filters = true, sub = 'Hilo · demo · 6 open', pins = {} }) {
+function issuesPage({ layout = 'list', body, write = true, overlay = '', banner = '', detail = '', filters = true, sub = 'Acme · demo · 6 open', pins = {} }) {
   const head = workHead({ name: 'Team backlog', sub: sub, layouts: LAYOUTS, active: layout, filters: filters ? issueFilters() : '', write });
   return app({ nav: 'v1', write, main: `${head}<div class="sd-work" ${detail ? 'data-detail="split"' : ''}><div class="sd-pane">${body}</div>${detail}</div>`, overlay, banner });
 }
@@ -43,7 +43,7 @@ SCREENS.push({
     { k: 'readonly', label: 'Read-only', notes: ['Read-only hides every write control instead of disabling it (AC-W02): no New issue, no drag, no inline edit. The sidebar footer says why.'],
       html: () => issuesPage({ body: `<div class="sd-list">${issueGroups(ISSUES)}</div>`, write: false }) },
     { k: 'group', label: 'Group scope', notes: ['Group views prefix every key with the repo (BR-W06): <code>demo#12</code> instead of <code>#12</code>.'],
-      html: () => issuesPage({ body: `<div class="sd-list">${issueGroups(ISSUES.map((i) => ({ ...i, key: i.key })))}</div>`.replace(/<span class="sd-key">#(\d+)<\/span>/g, '<span class="sd-key">demo#$1</span>'), sub: 'Group · hilo/erp · 6 open' }) },
+      html: () => issuesPage({ body: `<div class="sd-list">${issueGroups(ISSUES.map((i) => ({ ...i, key: i.key })))}</div>`.replace(/<span class="sd-key">#(\d+)<\/span>/g, '<span class="sd-key">demo#$1</span>'), sub: 'Group · acme/web · 6 open' }) },
   ],
 });
 
@@ -93,7 +93,7 @@ function mrRow(m, o = {}) {
    <span class="sd-row-side">${m.topic ? insChip(m.topic, stale_ ? stale(STALE_EX() + ' stale') : '') : ''}<span class="sd-cell sd-hide-narrow"><span class="sd-diffstat"><span class="sd-add">${m.diff.split(' ')[0]}</span><span class="sd-del">${m.diff.split(' ')[1]}</span></span></span>${m.state === 'open' ? `<span class="sd-cell">${gl(m.ci)}</span>` : ''}<span class="sd-cell sd-slot-people">${people(m.who).replace('<span class="sd-faint">Unassigned</span>', '')}</span><time class="sd-cell sd-num sd-muted sd-cell-time">${m.ago}</time></span></button>`;
 }
 function mrPage(body, o = {}) {
-  return app({ nav: 'v3', write: o.write, overlay: o.overlay || '', main: `${workHead({ icon: 'mr', name: 'Review queue', sub: 'Hilo · demo · 3 open', filters: `${chip('Author: anyone', { icon: 'user' })}${chip('Pipeline: any', { icon: 'pipeline' })}${chip('Has insight', { icon: 'shield' })}<span class="sd-toolbar-gap"></span><span class="sd-hint">Group by</span>${chip('State')}` })}<div class="sd-work" ${o.detail ? 'data-detail="split"' : ''}><div class="sd-pane">${body}</div>${o.detail || ''}</div>` });
+  return app({ nav: 'v3', write: o.write, overlay: o.overlay || '', main: `${workHead({ icon: 'mr', name: 'Review queue', sub: 'Acme · demo · 3 open', filters: `${chip('Author: anyone', { icon: 'user' })}${chip('Pipeline: any', { icon: 'pipeline' })}${chip('Has insight', { icon: 'shield' })}<span class="sd-toolbar-gap"></span><span class="sd-hint">Group by</span>${chip('State')}` })}<div class="sd-work" ${o.detail ? 'data-detail="split"' : ''}><div class="sd-pane">${body}</div>${o.detail || ''}</div>` });
 }
 SCREENS.push({
   id: 'work-mrs', group: 'work', title: 'Merge requests', icon: 'mr', refs: ['BR-N08', 'BR-N09', 'BR-Q10'],
@@ -111,14 +111,14 @@ function pipeRow(p) {
   return `<button type="button" class="sd-row sd-irow"><span></span><span class="sd-key">${p.id}</span>${gl(p.status)}<span class="sd-row-title"><span class="sd-ellipsis">${esc(p.status[0].toUpperCase() + p.status.slice(1))}</span><span class="sd-branch">${p.ref}</span>${p.mr ? `<span class="sd-chk-link">${p.mr}</span>` : ''}</span><span class="sd-row-side"><span class="sd-id">${p.sha}</span><span class="sd-cell sd-num sd-muted">${p.dur}</span><time class="sd-cell sd-num sd-muted sd-cell-time">${p.ago}</time></span></button>`;
 }
 function pipePage(body, o = {}) {
-  return app({ nav: 'v4', overlay: o.overlay || '', write: o.write, main: `${workHead({ icon: 'pipeline', name: 'demo CI', sub: 'Hilo · demo · all branches', filters: `${chip('Branch: any', { icon: 'branch' })}${chip('Status: any')}` })}<div class="sd-work" ${o.detail ? 'data-detail="split"' : ''}><div class="sd-pane">${body}</div>${o.detail || ''}</div>` });
+  return app({ nav: 'v4', overlay: o.overlay || '', write: o.write, main: `${workHead({ icon: 'pipeline', name: 'demo CI', sub: 'Acme · demo · all branches', filters: `${chip('Branch: any', { icon: 'branch' })}${chip('Status: any')}` })}<div class="sd-work" ${o.detail ? 'data-detail="split"' : ''}><div class="sd-pane">${body}</div>${o.detail || ''}</div>` });
 }
 SCREENS.push({
   id: 'work-pipelines', group: 'work', title: 'Pipelines', icon: 'pipeline', refs: ['BR-W04', 'AC-W06'],
   intro: 'GitLab only lists pipelines per project, so a group scope is not allowed here and the view form says so (BR-W04).',
   states: [
     { k: 'default', label: 'Default', notes: ['Status uses 8 glyph shapes (success, failed, running, pending, canceled, manual, skipped, created), each with an accessible name.', 'MR number is a link: pipeline to MR in one click.'], html: () => pipePage(`<div class="sd-list">${PIPES.map(pipeRow).join('')}</div>`) },
-    { k: 'one-project', label: 'Needs 1 project', notes: ['Shown when the saved view uses a group. Not an error: an explanation with the one action that fixes it.'], html: () => pipePage(state({ icon: 'pipeline', title: 'Pipelines need exactly one project', text: 'GitLab lists pipelines per project. This view points at the group <b>hilo/erp</b>. Pick a project to continue.', actions: btn('Edit view', { icon: 'sliders', kind: 'primary' }) })) },
+    { k: 'one-project', label: 'Needs 1 project', notes: ['Shown when the saved view uses a group. Not an error: an explanation with the one action that fixes it.'], html: () => pipePage(state({ icon: 'pipeline', title: 'Pipelines need exactly one project', text: 'GitLab lists pipelines per project. This view points at the group <b>acme/web</b>. Pick a project to continue.', actions: btn('Edit view', { icon: 'sliders', kind: 'primary' }) })) },
     { k: 'loading', label: 'Loading', html: () => pipePage(skRows(6)), notes: ['Skeleton.'] },
   ],
 });
