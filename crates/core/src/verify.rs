@@ -173,6 +173,20 @@ fn guard_path(repo: &Path, topic: &str) -> Result<PathBuf, WorkError> {
     Ok(path)
 }
 
+/// `--topic` takes the topic id or its folder name. Receipts live under the id, which is where
+/// the gate reads them, so a folder name is looked up in its `insight.json` first.
+fn topic_id(repo: &Path, topic: &str) -> Result<String, WorkError> {
+    let file = guard_path(repo, topic)?.with_file_name("insight.json");
+    let id = file
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file())
+        .then(|| std::fs::read_to_string(&file).ok())
+        .flatten()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|doc| doc["topic"].as_str().map(str::to_owned));
+    Ok(id.unwrap_or_else(|| topic.to_owned()))
+}
+
 fn read_entries(path: &Path) -> Result<Vec<Value>, WorkError> {
     match std::fs::read_to_string(path) {
         Ok(text) if text.trim().is_empty() => Ok(Vec::new()),
@@ -215,7 +229,7 @@ pub fn stale(repo: &Path, receipt: &Value) -> Result<bool, WorkError> {
 }
 
 pub fn record(repo: &Path, req: &Request) -> Result<Value, WorkError> {
-    let path = guard_path(repo, &req.topic)?;
+    let path = guard_path(repo, &topic_id(repo, &req.topic)?)?;
     let commit = git(repo, &["rev-parse", "HEAD"])?;
     let at = git(repo, &["log", "-1", "--format=%cI"])?;
     let source = if req.source.trim().is_empty() {
@@ -399,6 +413,7 @@ pub fn import(repo: &Path, topic: &str, path: &Path) -> Result<Value, WorkError>
         }));
     }
 
+    let topic = &topic_id(repo, topic)?;
     let path = guard_path(repo, topic)?;
     let mut entries = read_entries(&path)?;
     let mut added = 0;
@@ -435,6 +450,7 @@ pub fn receipts(repo: &Path, topic: &str) -> Result<Vec<Value>, WorkError> {
 }
 
 pub fn list(repo: &Path, topic: &str) -> Result<Value, WorkError> {
+    let topic = &topic_id(repo, topic)?;
     let entries = read_entries(&guard_path(repo, topic)?)?;
     let stale_rows: Vec<Value> = entries
         .iter()

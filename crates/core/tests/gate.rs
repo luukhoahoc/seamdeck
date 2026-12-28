@@ -9,6 +9,7 @@ use seamdeck_core::export::{self, Format};
 use seamdeck_core::gate::{self, Facts, Mode, Request};
 use seamdeck_core::language::Language;
 use seamdeck_core::prompt::{self, ShipInput};
+use seamdeck_core::verify;
 use serde_json::{Value, json};
 
 const FX: &str = "docs/insights/feat-x/insight.json";
@@ -34,6 +35,17 @@ fn write(root: &Path, rel: &str, text: &str) {
     let p = root.join(rel);
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, text).unwrap();
+}
+
+/// The recorded run behind a `pass` at `commit`.
+fn receipt(root: &Path, check: &str, commit: &str) {
+    let line = json!({"schema": "seamdeck.evidence/1", "source": "ci", "run_id": check,
+        "check": check, "commit": commit, "result": "pass", "covers": ["src/**"],
+        "evidence": ["https://ci.example.com/1"]});
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("receipts.jsonl");
+    fs::write(&file, format!("{line}\n")).unwrap();
+    verify::import(root, "FX", &file).unwrap();
 }
 
 fn topic(main: &str) -> Value {
@@ -94,6 +106,7 @@ fn repo() -> (tempfile::TempDir, PathBuf) {
     doc["checks"][1]["commit"] = json!(work);
     write(&root, FX, &serde_json::to_string_pretty(&doc).unwrap());
     git(&root, &["commit", "-qam", "recheck b"]);
+    receipt(&root, "CHK-FX-02", &work);
     // Uncommitted: one more uncovered file (untracked) and noise the gate leaves out.
     write(&root, "src/e.rs", "fn e() {}\n");
     write(&root, "README.md", "# app\n");
@@ -195,6 +208,8 @@ fn gate_passes_once_the_work_is_covered_and_checked() {
     doc["open_items"][0]["status"] = json!("resolved");
     doc["open_items"][0]["resolution"] = json!("Redis");
     write(&root, FX, &serde_json::to_string_pretty(&doc).unwrap());
+    receipt(&root, "CHK-FX-01", &head);
+    receipt(&root, "CHK-FX-02", &head);
     let v = gate::gate(&root, &req(Mode::Full)).unwrap();
     assert_eq!(v["ok"], true, "{v}");
     assert_eq!(v["violations"], json!([]));

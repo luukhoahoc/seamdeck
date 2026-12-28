@@ -211,173 +211,112 @@ pub(crate) fn branch_changes(project: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Rules that read only evidence receipts. A receipt can contradict a pass (same commit,
-/// exit != 0) or show a pass with no evidence URL; it never overrides the check's own status.
-fn receipt_rules(f: &Facts, full: bool, bad: &mut Vec<Value>, warn: &mut Vec<Value>) -> Vec<Value> {
-    let mut by: Vec<(String, Vec<&ReceiptFact>)> = Vec::new();
-    for rf in &f.receipts {
-        let id = rf.receipt["check"].as_str().unwrap_or("");
-        if id.is_empty() {
-            continue;
-        }
-        if let Some((_, slot)) = by.iter_mut().find(|(k, _)| k == id) {
-            slot.push(rf);
-        } else {
-            by.push((id.to_owned(), vec![rf]));
-        }
-    }
+/// A short commit id and the full one name the same commit.
+fn same_commit(a: &str, b: &str) -> bool {
+    !a.is_empty() && !b.is_empty() && (a.starts_with(b) || b.starts_with(a))
+}
 
+/// Rules that read only evidence receipts. A receipt can contradict a pass (same commit, any
+/// failing exit) or show a pass with no evidence URL, and a pass that covers the diff needs
+/// one at all. None of them overrides the check's own status.
+fn receipt_rules(
+    f: &Facts,
+    full: bool,
+    touched: &[&Value],
+    bad: &mut Vec<Value>,
+    warn: &mut Vec<Value>,
+) -> Vec<Value> {
     let mut rerun = Vec::new();
     for c in f.checks.iter().filter(|c| c["retired"] != true) {
         if c["status"] != "pass" {
             continue;
         }
         let id = s(c, "id");
-        let covers: Vec<String> = c["covers"]
+        let covers: Vec<&str> = c["covers"]
             .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        let commit = c["commit"].as_str().unwrap_or("");
-        if covers.is_empty() || commit.is_empty() {
-            let message =
-                format!("{id} is pass but has no commit or covers, so its scope is unknown");
-            let r = rule(
-                "evidence.missing_scope",
-                message.clone(),
-                "record the verdict with its commit and covers, or import a receipt that lists covers".to_string(),
-                &[id],
-            );
-            if full {
-                bad.push(r);
-            } else {
-                warn.push(r);
-            }
-            rerun.push(json!({
-                "check": id,
-                "rule": "evidence.missing_scope",
-                "reason": message,
-                "command": format!(
-                    "seamdeck verify --topic {} --check {} --covers * --run-id rerun-{}",
-                    f.topic, id, id
-                ),
-            }));
-            continue;
-        }
-
-        let same: Vec<&ReceiptFact> = by
+        let commit = s(c, "commit");
+        let here: Vec<&Value> = f
+            .receipts
             .iter()
-            .find(|(k, _)| k == id)
-            .map(|(_, slot)| slot.to_vec())
-            .unwrap_or_default();
-        let same_commit: Vec<&ReceiptFact> = same
-            .into_iter()
-            .filter(|r| r.receipt["commit"].as_str().unwrap_or("") == commit)
+            .map(|r| &r.receipt)
+            .filter(|r| s(r, "check") == id && same_commit(s(r, "commit"), commit))
             .collect();
-        if let Some(failing) = same_commit
+        let exited = |n: i64| here.iter().find(|r| r["exit"].as_i64() == Some(n));
+        // 2 is `blocked`; a test runner fails with whatever it likes (cargo: 101).
+        let failing = here
             .iter()
-            .find(|r| r.receipt["exit"].as_i64() == Some(1))
-        {
-            let message = format!(
-                "{id} has failing receipt {} at the same commit; the pass is contradicted",
-                s(&failing.receipt, "id")
-            );
-            bad.push(rule(
+            .find(|r| !matches!(r["exit"].as_i64(), Some(0 | 2)));
+        let passed: Vec<&&Value> = here.iter().filter(|r| r["exit"] == 0).collect();
+        let no_url = |r: &&&Value| r["evidence"].as_array().is_none_or(Vec::is_empty);
+
+        let (name, message, fix) = if covers.is_empty() || commit.is_empty() {
+            (
+                "evidence.missing_scope",
+                format!("{id} is pass but has no commit or covers, so its scope is unknown"),
+                "record the verdict with its commit and covers, or import a receipt that lists covers",
+            )
+        } else if let Some(r) = failing {
+            (
                 "evidence.fail",
-                message.clone(),
-                "rerun the check, fix the cause, then record the real verdict".to_string(),
-                &[id],
-            ));
-            rerun.push(json!({
-                "check": id,
-                "rule": "evidence.fail",
-                "reason": message,
-                "command": format!(
-                    "seamdeck verify --topic {} --check {} --covers {} --run-id rerun-{}",
-                    f.topic,
-                    id,
-                    covers.join(","),
-                    id
+                format!(
+                    "{id} has failing receipt {} at the same commit; the pass is contradicted",
+                    s(r, "id")
                 ),
-            }));
-            continue;
-        }
-        if let Some(blocked) = same_commit
-            .iter()
-            .find(|r| r.receipt["exit"].as_i64() == Some(2))
-        {
-            let message = format!(
-                "{id} has blocked receipt {} at the same commit; the pass is unproven",
-                s(&blocked.receipt, "id")
-            );
-            let r = rule(
+                "fix the cause and commit, then run it again: a failing receipt holds for its commit",
+            )
+        } else if let Some(r) = exited(2) {
+            (
                 "evidence.blocked",
-                message.clone(),
-                "rerun the check, then record pass or fail".to_string(),
-                &[id],
-            );
-            if full {
-                bad.push(r);
-            } else {
-                warn.push(r);
-            }
-            rerun.push(json!({
-                "check": id,
-                "rule": "evidence.blocked",
-                "reason": message,
-                "command": format!(
-                    "seamdeck verify --topic {} --check {} --covers {} --run-id rerun-{}",
-                    f.topic,
-                    id,
-                    covers.join(","),
-                    id
+                format!(
+                    "{id} has blocked receipt {} at the same commit; the pass is unproven",
+                    s(r, "id")
                 ),
-            }));
-            continue;
-        }
-        let candidate = same_commit
-            .iter()
-            .find(|r| r.receipt["exit"].as_i64() == Some(0));
-        let missing_evidence = candidate
-            .map(|r| {
-                r.receipt["evidence"]
-                    .as_array()
-                    .map(|a| a.is_empty())
-                    .unwrap_or(true)
-            })
-            .unwrap_or(false);
-        if let Some(r) = candidate.filter(|_| missing_evidence) {
-            let message = format!(
-                "{id} receipt {} at this commit has no evidence URL",
-                s(&r.receipt, "id")
-            );
-            let r = rule(
+                "rerun the check, then record pass or fail",
+            )
+        } else if passed.is_empty() {
+            // QC gives its own verdict, a check this change cannot break keeps its pass, and
+            // a stale one is already asked for again.
+            if c["layer"] == "qc"
+                || !touched.iter().any(|t| s(t, "id") == id)
+                || f.stale.iter().any(|(stale, _)| stale == id)
+            {
+                continue;
+            }
+            (
+                "evidence.unproven",
+                format!("{id} is pass but no run is recorded for it at that commit"),
+                "run its test through `seamdeck verify` (the command under `rerun`); for a check done by hand, import a receipt with `seamdeck evidence`",
+            )
+        } else if passed.iter().all(no_url) {
+            (
                 "evidence.missing",
-                message.clone(),
-                "add an http(s) evidence link when recording the check".to_string(),
-                &[id],
-            );
-            if full {
-                bad.push(r);
-            } else {
-                warn.push(r);
-            }
-            rerun.push(json!({
-                "check": id,
-                "rule": "evidence.missing",
-                "reason": message,
-                "command": format!(
-                    "seamdeck verify --topic {} --check {} --covers {} --run-id rerun-{}",
-                    f.topic,
-                    id,
-                    covers.join(","),
-                    id
+                format!(
+                    "{id} receipt {} at this commit has no evidence URL",
+                    s(passed[0], "id")
                 ),
-            }));
+                "run it again through `seamdeck verify` with `--evidence <URL>`",
+            )
+        } else {
+            continue;
+        };
+
+        rerun.push(json!({
+            "check": id,
+            "rule": name,
+            "reason": message,
+            "command": format!(
+                "seamdeck verify --topic {} --check {id} --covers '{}' --evidence '<URL>' \"<command>\"",
+                f.topic,
+                if covers.is_empty() { "<globs>".into() } else { covers.join(",") },
+            ),
+        }));
+        let r = rule(name, message, fix.into(), &[id]);
+        if full || name == "evidence.fail" {
+            bad.push(r);
+        } else {
+            warn.push(r);
         }
     }
     rerun
@@ -551,7 +490,7 @@ pub fn evaluate(f: &Facts, mode: Mode) -> Value {
         }
     }
 
-    let rerun = receipt_rules(f, full, &mut bad, &mut warn);
+    let rerun = receipt_rules(f, full, &touched, &mut bad, &mut warn);
 
     let count = |st: &str| live.iter().filter(|c| c["status"] == st).count();
     json!({

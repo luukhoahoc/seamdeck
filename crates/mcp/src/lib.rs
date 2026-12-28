@@ -1088,8 +1088,9 @@ const INSTRUCTIONS: &str = "seamdeck keeps the facts of a piece of work in the r
 docs/insights/<topic>/insight.json: the brief, decisions in force, open items and checks with \
 evidence. Call seamdeck_context at the start of a task (and after switching branch) instead of \
 asking the user to paste context. When the user settles something, record it with \
-seamdeck_record_decision. After you verify a check, record the verdict with \
-seamdeck_record_check. When something is unclear and only a person can answer it, record it with \
+seamdeck_record_decision. To verify a check, run its test through \
+`seamdeck verify --topic T --check CHK-T-01 --covers '<globs>' --evidence URL \"<command>\"`, \
+then record the verdict with seamdeck_record_check. When something is unclear and only a person can answer it, record it with \
 seamdeck_record_open_item instead of guessing. When seamdeck_context returns `flow`, do only the \
 step it names, and never approve for the user. Before you say the work is done, run seamdeck_gate \
 and fix what it reports. Do not store user preferences here; they belong to your own memory.";

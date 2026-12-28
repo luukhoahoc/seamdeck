@@ -412,7 +412,12 @@ fn main() -> ExitCode {
             ) {
                 Ok(v) => {
                     println!("{}", serde_json::to_string_pretty(&v).unwrap());
-                    ExitCode::SUCCESS
+                    // The receipt is kept either way; the exit code is the guard's verdict.
+                    if v["exit"] == 0 {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::FAILURE
+                    }
                 }
                 Err(e) => usage_error(&format!("verify: {}", e.message())),
             }

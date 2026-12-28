@@ -94,6 +94,22 @@ fn repo() -> (tempfile::TempDir, std::path::PathBuf) {
     (tmp, root)
 }
 
+/// The run behind the builder's `pass`, kept at HEAD.
+fn receipt(root: &Path) {
+    let url = "https://ci.example.com/1";
+    let args = [
+        "verify",
+        "--topic",
+        "FX",
+        "--check",
+        "CHK-FX-01",
+        "--covers",
+        "src/**",
+    ];
+    let (code, _, err) = seamdeck(root, &[&args[..], &["--evidence", url, "true"]].concat());
+    assert_eq!(code, 0, "{err}");
+}
+
 fn verdict(root: &Path, session: &str, commit: &str) {
     let mut doc: Value = serde_json::from_str(&fs::read_to_string(root.join(FX)).unwrap()).unwrap();
     let c = &mut doc["checks"][0];
@@ -147,6 +163,12 @@ fn a_topic_goes_through_the_whole_flow_and_a_commit_reopens_the_review() {
     git(&root, &["commit", "-qam", "work"]);
     verdict(&root, "builder", &git(&root, &["rev-parse", "HEAD"]));
     record(&root, approve("proof"));
+    assert_eq!(
+        step(&root),
+        "verify",
+        "a pass with no recorded run is not verified"
+    );
+    receipt(&root);
     assert_eq!(step(&root), "review");
     let missing = ["delivery.review", "delivery.approval"].map(str::to_owned);
     assert_eq!(gate(&root, "full"), (1, missing.to_vec()));
@@ -180,6 +202,7 @@ fn a_topic_goes_through_the_whole_flow_and_a_commit_reopens_the_review() {
     );
     git(&root, &["commit", "-qam", "more work"]);
     verdict(&root, "builder", &git(&root, &["rev-parse", "HEAD"]));
+    receipt(&root);
     let stale = ["delivery.review_stale", "delivery.approval"].map(str::to_owned);
     assert_eq!(gate(&root, "full"), (1, stale.to_vec()));
 

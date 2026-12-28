@@ -443,3 +443,137 @@ fn gate_reads_receipts_and_never_runs_their_command() {
     assert_eq!(verify::receipts(&root, "FX").unwrap().len(), before);
     assert!(!root.join("RAN").exists());
 }
+
+fn named(v: &Value, key: &str) -> Vec<(String, String)> {
+    v[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["rule"].as_str().unwrap().to_owned(),
+                r["ids"][0].as_str().unwrap_or("").to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn guard(root: &Path, run: &str, run_id: &str, evidence: &[&str]) {
+    verify::record(
+        root,
+        &verify::Request {
+            topic: "FX".into(),
+            run: run.into(),
+            covers: vec!["src/**".into()],
+            mode: "full".into(),
+            check: Some("CHK-FX-01".into()),
+            source: "cli".into(),
+            run_id: run_id.into(),
+            evidence: evidence.iter().map(|e| (*e).to_owned()).collect(),
+        },
+    )
+    .unwrap();
+}
+
+fn pair(rule: &str, id: &str) -> (String, String) {
+    (rule.to_owned(), id.to_owned())
+}
+
+#[test]
+fn a_pass_covering_the_diff_needs_a_recorded_run() {
+    let (_t, root) = repo();
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let mut qc = check("CHK-FX-02", &head, &["src/**"]);
+    qc["layer"] = json!("qc");
+    write_topic(
+        &root,
+        vec![
+            check("CHK-FX-01", &head, &["src/**"]),
+            qc,
+            check("CHK-FX-03", &head, &["other/**"]),
+        ],
+    );
+    let v = gate::gate(&root, &gate_req()).unwrap();
+    assert_eq!(v["ok"], false, "{v}");
+    assert_eq!(
+        named(&v, "violations"),
+        vec![pair("evidence.unproven", "CHK-FX-01")]
+    );
+    let lite = gate::gate(
+        &root,
+        &Request {
+            mode: Mode::Lite,
+            ..gate_req()
+        },
+    )
+    .unwrap();
+    assert_eq!(lite["ok"], true, "{lite}");
+    assert!(named(&lite, "warnings").contains(&pair("evidence.unproven", "CHK-FX-01")));
+}
+
+#[test]
+fn any_failing_exit_code_contradicts_the_pass() {
+    let (_t, root) = repo();
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    write_topic(&root, vec![check("CHK-FX-01", &head, &["src/**"])]);
+    // What `cargo test` exits with.
+    guard(&root, "exit 101", "run-1", &["https://ci.example.com/1"]);
+    for mode in [Mode::Full, Mode::Lite] {
+        let v = gate::gate(&root, &Request { mode, ..gate_req() }).unwrap();
+        assert_eq!(v["ok"], false, "{v}");
+        assert!(named(&v, "violations").contains(&pair("evidence.fail", "CHK-FX-01")));
+    }
+}
+
+#[test]
+fn a_rerun_with_the_evidence_url_clears_evidence_missing() {
+    let (_t, root) = repo();
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    write_topic(&root, vec![check("CHK-FX-01", &head, &["src/**"])]);
+    guard(&root, "true", "run-1", &[]);
+    let v = gate::gate(&root, &gate_req()).unwrap();
+    assert_eq!(
+        named(&v, "violations"),
+        vec![pair("evidence.missing", "CHK-FX-01")]
+    );
+    guard(&root, "true", "run-2", &["https://ci.example.com/1"]);
+    let v = gate::gate(&root, &gate_req()).unwrap();
+    assert_eq!(v["ok"], true, "{v}");
+}
+
+#[test]
+fn a_short_commit_id_matches_the_full_one_on_the_receipt() {
+    let (_t, root) = repo();
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    write_topic(&root, vec![check("CHK-FX-01", &head[..7], &["src/**"])]);
+    guard(&root, "true", "run-1", &["https://ci.example.com/1"]);
+    let v = gate::gate(&root, &gate_req()).unwrap();
+    assert_eq!(v["ok"], true, "{v}");
+}
+
+#[test]
+fn the_topic_folder_name_reaches_the_receipts_the_gate_reads() {
+    let (_t, root) = repo();
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    // The folder is `T`, the topic id is `FX`.
+    write_topic(&root, vec![check("CHK-FX-01", &head, &["src/**"])]);
+    verify::record(
+        &root,
+        &verify::Request {
+            topic: "T".into(),
+            run: "true".into(),
+            covers: vec!["src/**".into()],
+            mode: "full".into(),
+            check: Some("CHK-FX-01".into()),
+            source: "cli".into(),
+            run_id: "run-1".into(),
+            evidence: vec!["https://ci.example.com/1".into()],
+        },
+    )
+    .unwrap();
+    let v = gate::gate(&root, &gate_req()).unwrap();
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["evidence"]["receipts"], 1);
+    let listed = verify::list(&root, "T").unwrap();
+    assert_eq!(listed, verify::list(&root, "FX").unwrap());
+}

@@ -12,12 +12,13 @@ use crate::model::{
 };
 
 /// Gate rules that ask for a new verdict, not for a code change.
-const VERIFY_RULES: [&str; 6] = [
+const VERIFY_RULES: [&str; 7] = [
     "check.unverified",
     "check.stale",
     "evidence.missing_scope",
     "evidence.blocked",
     "evidence.missing",
+    "evidence.unproven",
     "delivery.unverified",
 ];
 

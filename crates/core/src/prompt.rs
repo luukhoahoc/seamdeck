@@ -128,7 +128,7 @@ pub fn ship(project: &Path, input: &ShipInput) -> Result<(String, Option<String>
 {context_step}
 2. When something is unclear and only a person can answer it, record it with `seamdeck_record_open_item` (action add, with the owner) and ask me. Do not guess. When I settle something, record it with `seamdeck_record_decision`.
 3. Implement what the brief asks, nothing more.
-4. Verify every check that covers your change. Record each verdict with `seamdeck_record_check`: an http(s) evidence link and the commit you checked.
+4. Commit, then verify every check that covers your change: run its test through `seamdeck verify --topic {topic_arg} --check <id> --covers '<globs>' --evidence <URL> \"<command>\"` and record the verdict with `seamdeck_record_check`: an http(s) evidence link and the commit you checked.
 5. Run `seamdeck_gate` (mode {mode}, ref \"{reference}\"), or `seamdeck gate --ref {reference} --mode {mode}`. Fix every violation and run it again until `ok` is true. Do not say you are done before that.
 6. For the MR description: name {reference}, and paste the table from `seamdeck export --topic {topic_arg} --format mr`.
 
@@ -142,7 +142,7 @@ pub fn ship(project: &Path, input: &ShipInput) -> Result<(String, Option<String>
 
 const NO_SIDE_EFFECTS: &str = "Do not push, merge, or post anything to the tracker unless I ask.";
 
-const EVIDENCE: &str = "Record each verdict with `seamdeck_record_check`: an http(s) evidence link and the commit you checked. A file path is not evidence. When you have no link to give, leave the check not_verified and tell me what is missing.";
+const EVIDENCE: &str = "Record each verdict with `seamdeck_record_check`: an http(s) evidence link and the commit you checked. A file path is not evidence. Run each test through `seamdeck verify` with `--check` and `--evidence` so the gate has a receipt for it. When you have no link to give, leave the check not_verified and tell me what is missing.";
 
 /// An issue with no topic yet: size the work before writing anything.
 fn start_text(reference: &str, cwd: &str) -> String {

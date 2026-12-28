@@ -71,9 +71,12 @@ A topic without `delivery` has no flow: `flow` is null, and the steps below are 
    else the user settles: `seamdeck_record_decision`.
 3. **Work.** What the brief asks, nothing more. Keep `covers` of the checks true to the files
    you touch; add a check when you touch something no check proves.
-4. **Verify.** For each check that covers your change: run it, then `seamdeck_record_check` with
-   `pass`/`fail`, an http(s) evidence link and the commit (`git rev-parse HEAD`). Reading code is
-   not a pass. QC checks (`layer: qc`) are QC's; leave them.
+4. **Verify.** Commit first. Then for each check that covers your change run its test through
+   `seamdeck verify --topic T --check CHK-T-01 --covers '<globs>' --evidence URL "<command>"`, which
+   keeps a receipt for that commit and exits 1 when the test fails, and record `pass`/`fail` with
+   `seamdeck_record_check` (an http(s) evidence link and `git rev-parse HEAD`). A check done by
+   hand takes a line imported with `seamdeck evidence --topic T --file F` (`seamdeck.evidence/1`).
+   Reading code is not a pass. QC checks (`layer: qc`) are QC's; leave them.
 5. **Gate.** `seamdeck_gate` (or `seamdeck gate`; exit 0 ok, 1 violations, 2 usage). Every
    violation carries a `fix`; do it and run the gate again until `ok` is true. Do not say you are
    done, and do not open the MR, before that. Mode `lite` between steps, `full` (default) at the end.
@@ -94,6 +97,9 @@ Do not push, merge, or post to the tracker unless the user asks.
 | `diff.uncovered`: a changed file no check `covers` | ! | ✗ |
 | `check.stale`: a check covering the diff changed since its commit | ! | ✗ |
 | `check.unverified`: a non-QC check covering the diff is `not_verified` | | ✗ |
+| `evidence.fail`: a receipt at the check's commit failed (any exit but 0 or 2) | ✗ | ✗ |
+| `evidence.unproven`: a non-QC `pass` covering the diff has no receipt at its commit | ! | ✗ |
+| `evidence.blocked`, `evidence.missing` (no evidence URL), `evidence.missing_scope` | ! | ✗ |
 | `coverage.unknown`: no check has `covers` | ! | ✗ (if the diff is not empty) |
 | `open.item`: an open question/assumption/risk | ! | ! |
 | `delivery.*` before the build: spec, direction, plan or proof is missing or not approved | ✗ | ✗ |
