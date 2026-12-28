@@ -759,7 +759,10 @@ fn package_json(path: &str) -> Value {
 fn antigravity_launcher_loads_secrets_env_only_when_private_and_owned() {
     let cfg = package_json("hosts/antigravity/mcp_config.json");
     let script = cfg["mcpServers"]["seamdeck"]["args"][1].as_str().unwrap();
-    launcher_loads_secrets_env_only_when_private_and_owned(script, "--full --host antigravity");
+    launcher_loads_secrets_env_only_when_private_and_owned(
+        script,
+        "--full --host antigravity --with-tools",
+    );
 }
 
 #[test]
@@ -801,4 +804,123 @@ fn assume_ui_gives_a_client_with_empty_capabilities_the_full_page() {
     let (is_error, info) = rpc(&mut c, "app.info", json!({}));
     assert!(!is_error);
     assert_eq!(info["result"]["host"], "claude-desktop");
+}
+
+#[test]
+fn antigravity_unified_server_dedups_tools_caches_and_bumps_revision() {
+    let p = packaged(true);
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&p.project)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let mermaid_path = p.html.parent().unwrap().join("mermaid.js");
+    fs::write(&mermaid_path, "/* stub mermaid */\n").unwrap();
+
+    let mut c = Client::start_with(&p, &["--full", "--host", "antigravity", "--with-tools"]);
+    c.initialize(json!({
+        "io.modelcontextprotocol/ui":{"mimeTypes":[UI_MIME]},
+        "com.google.antigravity/ui":{"entrypoints":["aux_pane","global"]},
+    }));
+
+    // Unified tool list has no duplicate seamdeck_map/seamdeck_context and hides the floating composer.
+    let tools = c.call("tools/list", json!({}));
+    let tools = tools["result"]["tools"].as_array().unwrap();
+    let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names.first(), Some(&"seamdeck_open"));
+    assert_eq!(names.last(), Some(&"seamdeck_rpc"));
+    assert_eq!(names.iter().filter(|n| **n == "seamdeck_map").count(), 1);
+    assert_eq!(
+        names.iter().filter(|n| **n == "seamdeck_context").count(),
+        1
+    );
+    assert!(names.contains(&"seamdeck_record_decision"));
+    let entrypoints = tools[0]["_meta"]["com.google.antigravity/ui"]["entrypoints"]
+        .as_array()
+        .unwrap();
+    let aux = entrypoints
+        .iter()
+        .find(|e| e["type"] == "aux_pane")
+        .expect("aux_pane entrypoint");
+    assert_eq!(aux["hideFloatingComposer"], true);
+
+    // seamdeck_rpc includes structuredContent matching content[0].text.
+    let info_reply = c.tool("seamdeck_rpc", json!({"method":"app.info","params":{}}));
+    let info_text: Value =
+        serde_json::from_str(info_reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(info_reply["result"]["structuredContent"], info_text);
+    assert_eq!(info_text["result"]["hasMermaid"], true);
+    let rev_before = info_text["result"]["revision"].as_u64().unwrap();
+
+    // Lazy mermaid bundle endpoint serves sibling mermaid.js.
+    let (is_err, mermaid) = rpc(&mut c, "app.mermaid", json!({}));
+    assert!(!is_err, "{mermaid}");
+    assert_eq!(mermaid["result"]["code"], "/* stub mermaid */\n");
+
+    // Lightweight insight.stamp and persisted UI state work.
+    let (is_err, stamp1) = rpc(
+        &mut c,
+        "insight.stamp",
+        json!({"project": p.project.to_str().unwrap()}),
+    );
+    assert!(!is_err, "{stamp1}");
+    assert!(stamp1["result"]["stamp"].is_string());
+
+    let (is_err, saved) = rpc(
+        &mut c,
+        "ui.state.set",
+        json!({"state": {"seamdeck.route": "/insight"}}),
+    );
+    assert!(!is_err && saved["result"]["saved"] == true, "{saved}");
+    let (is_err, loaded) = rpc(&mut c, "ui.state.get", json!({}));
+    assert!(!is_err, "{loaded}");
+    assert_eq!(loaded["result"]["state"]["seamdeck.route"], "/insight");
+
+    // Agent write tool invalidates insight cache and bumps revision immediately.
+    let rec = c.tool(
+        "seamdeck_record_decision",
+        json!({
+            "cwd": p.project.to_str().unwrap(),
+            "topic": "AB",
+            "decision": "Use unified MCP server for Antigravity.",
+            "why": "Eliminate duplicate tools and share live invalidation.",
+            "affects": []
+        }),
+    );
+    assert_eq!(rec["result"]["isError"], false, "{rec}");
+    let (is_err, info_after) = rpc(&mut c, "app.info", json!({}));
+    assert!(!is_err, "{info_after}");
+    let rev_after = info_after["result"]["revision"].as_u64().unwrap();
+    assert!(
+        rev_after > rev_before,
+        "revision {rev_before} -> {rev_after}"
+    );
+
+    // An empty `cwd` means "the repository in view", not the one the server started in.
+    let other = p.project.parent().unwrap().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let init = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&other)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    // Both repositories hold the topic, so a write can silently land in the wrong one.
+    let topic = r#"{"version":1,"topic":"CD","refs":[],"brief":{"goal":"g"},"checks":[],"open_items":[],"decisions":[]}"#;
+    for repo in [&p.project, &other] {
+        fs::create_dir_all(repo.join("docs/insights/CD")).unwrap();
+        fs::write(repo.join("docs/insights/CD/insight.json"), topic).unwrap();
+    }
+    for (cwd, decision) in [(other.to_str().unwrap(), "first"), ("", "second")] {
+        let rec = c.tool(
+            "seamdeck_record_decision",
+            json!({"cwd": cwd, "topic": "CD", "decision": decision, "why": "w", "affects": []}),
+        );
+        assert_eq!(rec["result"]["isError"], false, "{rec}");
+    }
+    let start = fs::read_to_string(p.project.join("docs/insights/CD/insight.json")).unwrap();
+    assert_eq!(start, topic, "nothing may land in the start repository");
+    let written = fs::read_to_string(other.join("docs/insights/CD/insight.json")).unwrap();
+    assert!(written.contains("second"), "{written}");
 }

@@ -24,13 +24,57 @@ use seamdeck_core::projects;
 use seamdeck_core::{codemap, prompt};
 use serde_json::{Value, json};
 
+#[cfg(unix)]
+#[derive(Clone)]
+struct CachedAsset {
+    path: PathBuf,
+    max_bytes: u64,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    text: Arc<String>,
+}
+
+#[cfg(unix)]
+impl CachedAsset {
+    fn load(path: &Path, max_bytes: u64, label: &str) -> Result<Self, String> {
+        let m = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !m.is_file() || m.len() > max_bytes {
+            return Err(format!(
+                "asset must be a regular file no larger than {label}"
+            ));
+        }
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            max_bytes,
+            len: m.len(),
+            modified: m.modified().ok(),
+            text: Arc::new(text),
+        })
+    }
+
+    fn read_fresh(&mut self) -> Arc<String> {
+        if let Ok(m) = std::fs::metadata(&self.path)
+            && m.is_file()
+            && m.len() <= self.max_bytes
+            && (m.len() != self.len || m.modified().ok() != self.modified)
+            && let Ok(text) = std::fs::read_to_string(&self.path)
+        {
+            self.len = m.len();
+            self.modified = m.modified().ok();
+            self.text = Arc::new(text);
+        }
+        self.text.clone()
+    }
+}
+
 /// Restricted app-mode server, isolated from the legacy dispatcher (Unix only: root-anchored reads).
 #[cfg(unix)]
 pub struct AppServer {
     /// The repository the app and its read tools work on: `--project` at first, then whatever
     /// repository the agent last named with `cwd` (so one global plugin follows the agent).
     current: Arc<Mutex<Option<PathBuf>>>,
-    html: String,
+    html: CachedAsset,
     ui: bool,
     /// Serve the UI surface to a client that does not announce the UI extension (Claude Desktop
     /// connects with empty capabilities yet renders MCP Apps).
@@ -38,6 +82,9 @@ pub struct AppServer {
     google_entrypoints: Vec<String>,
     /// Full mode: the view also runs core commands for this host. None: read-only Insight text.
     bridge: Option<Bridge>,
+    /// Unified mode (`--with-tools`): also serve all `seamdeck_record_*` and `seamdeck_gate` tools
+    /// from the same process so `current` repo and cache invalidations are shared live.
+    tools: Option<Server>,
 }
 
 /// Where the legacy read-only Insight view and the full Seamdeck view are served from.
@@ -56,9 +103,13 @@ const CLAUDE_HOST: &str = "claude-desktop";
 /// The host id of the Codex plugin; ChatGPT desktop reads `openai/ui` entrypoints from its tools.
 #[cfg(unix)]
 const CODEX_HOST: &str = "codex";
-/// Core commands the view may have running at once; more wait on the reader.
+/// Core commands the view may have running at once (matches Antigravity's 24-call limit).
 #[cfg(unix)]
-const MAX_IN_FLIGHT: usize = 8;
+const MAX_IN_FLIGHT: usize = 24;
+#[cfg(unix)]
+const MERMAID_JS_MAX: u64 = 10 * 1024 * 1024;
+#[cfg(unix)]
+const ANTIGRAVITY_HOST: &str = "antigravity";
 
 /// The full view's door into core: one command per `seamdeck_rpc` call, as one host id, under the
 /// same per-host write switches `work.json` gives every other host.
@@ -68,6 +119,8 @@ struct Bridge {
     settings: seamdeck_core::rpc::Settings,
     host: String,
     current: Arc<Mutex<Option<PathBuf>>>,
+    /// Optional sibling `mermaid.js` loaded lazily when the user opens a diagram.
+    mermaid: Option<Arc<Mutex<CachedAsset>>>,
     /// Codex's directory, when the host is Codex.
     codex: Option<PathBuf>,
     /// The repository of each Codex thread that has one.
@@ -120,24 +173,46 @@ impl Bridge {
             Some(v @ Value::Object(_)) => v.clone(),
             Some(_) => return Err((-32602, "seamdeck_rpc: params must be an object".into())),
         };
-        let reply = if method == "app.info" {
-            let project = self.project(p["_meta"]["threadId"].as_str());
-            Ok(json!({"host": self.host, "project": project}))
-        } else {
-            let ctx = seamdeck_core::rpc::Context {
-                host: self.host.clone(),
-                config_path: self.settings.config_path.clone(),
-                audit_path: self.settings.audit_path.clone(),
-                transport: "mcp",
-            };
-            seamdeck_core::rpc::dispatch(&ctx, method, &params).map_err(|e| e.to_json())
+        let reply = match method {
+            "app.info" => {
+                let project = self.project(p["_meta"]["threadId"].as_str());
+                Ok(json!({
+                    "host": self.host,
+                    "project": project,
+                    "revision": seamdeck_core::insight::revision(),
+                    "hasMermaid": self.mermaid.is_some(),
+                }))
+            }
+            "app.mermaid" => match &self.mermaid {
+                Some(asset) => {
+                    let code = asset.lock().unwrap_or_else(|e| e.into_inner()).read_fresh();
+                    Ok(json!({"code": code.as_str()}))
+                }
+                None => Err(
+                    json!({"code": -32601, "message": "mermaid bundle not available", "data": {"kind": "NotFound"}}),
+                ),
+            },
+            _ => {
+                let ctx = seamdeck_core::rpc::Context {
+                    host: self.host.clone(),
+                    config_path: self.settings.config_path.clone(),
+                    audit_path: self.settings.audit_path.clone(),
+                    transport: "mcp",
+                };
+                seamdeck_core::rpc::dispatch(&ctx, method, &params).map_err(|e| e.to_json())
+            }
         };
-        // One text block of JSON, `{result}` or `{error}`, so the view maps it to its own CoreError.
+        // Return both `structuredContent` (zero extra JSON parsing for ext-apps 2.0 hosts) and a
+        // text block fallback for older clients.
         let (body, is_error) = match reply {
             Ok(v) => (json!({"result": v}), false),
             Err(e) => (json!({"error": e}), true),
         };
-        Ok(json!({"content":[{"type":"text","text":body.to_string()}],"isError":is_error}))
+        Ok(json!({
+            "content":[{"type":"text","text":body.to_string()}],
+            "structuredContent":body,
+            "isError":is_error
+        }))
     }
 }
 /// The `sd` glyph (docs/brand/glyph.svg) in plain black. The host uses a tool icon as a mask and
@@ -189,10 +264,16 @@ impl AppServer {
             ));
         }
         let current = Arc::new(Mutex::new(project.map(Path::to_owned)));
+        let mermaid = html.parent().map(|d| d.join("mermaid.js")).and_then(|p| {
+            CachedAsset::load(&p, MERMAID_JS_MAX, "10 MiB")
+                .ok()
+                .map(|a| Arc::new(Mutex::new(a)))
+        });
         let bridge = Bridge {
             settings,
             host: host.to_owned(),
             current,
+            mermaid,
             codex: std::env::var_os("HOME")
                 .filter(|_| host == CODEX_HOST)
                 .map(|home| projects::codex_dir(Path::new(&home))),
@@ -209,13 +290,7 @@ impl AppServer {
         } else {
             (INSIGHT_HTML_MAX, "512 KiB")
         };
-        let m = std::fs::metadata(html).map_err(|e| format!("{}: {e}", html.display()))?;
-        if !m.is_file() || m.len() > max {
-            return Err(format!(
-                "app HTML must be a regular file no larger than {label}"
-            ));
-        }
-        let html = std::fs::read_to_string(html).map_err(|e| format!("app HTML: {e}"))?;
+        let html = CachedAsset::load(html, max, label).map_err(|e| format!("app HTML: {e}"))?;
         if let Some(p) = project {
             seamdeck_core::scoped::Project::open(p)?;
         }
@@ -230,6 +305,7 @@ impl AppServer {
             assume_ui: false,
             google_entrypoints: Vec::new(),
             bridge,
+            tools: None,
         })
     }
     /// Treat every client as UI capable. Hosts that render apps without announcing the extension
@@ -237,6 +313,13 @@ impl AppServer {
     #[must_use]
     pub fn assume_ui(mut self) -> Self {
         self.assume_ui = true;
+        self
+    }
+    /// Also expose all agent write/gate tools on this same MCP server so the UI panel and agent
+    /// share one process, one `current` repository, and instant cache invalidation.
+    #[must_use]
+    pub fn with_tools(mut self, start: PathBuf, env: fn(&str) -> Option<String>) -> Self {
+        self.tools = Some(Server::new(start).with_env(env));
         self
     }
     /// The repository a call works on. `cwd` (absolute, any folder inside a Git work tree) wins and
@@ -291,9 +374,15 @@ impl AppServer {
                 if l.trim().is_empty() {
                     continue;
                 }
+                let msg: Value = match serde_json::from_str(&l) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        send(error(Value::Null, -32700, &format!("parse error: {e}")))?;
+                        continue;
+                    }
+                };
                 if let (Some(bridge), true) = (&self.bridge, self.ui)
                     && in_flight.load(Ordering::SeqCst) < MAX_IN_FLIGHT
-                    && let Ok(msg) = serde_json::from_str::<Value>(&l)
                     && msg["method"] == "tools/call"
                     && msg["params"]["name"] == "seamdeck_rpc"
                     && let Some(id) = msg.get("id").cloned()
@@ -311,7 +400,7 @@ impl AppServer {
                     });
                     continue;
                 }
-                if let Some(r) = self.handle_line(&l) {
+                if let Some(r) = self.handle_value(msg) {
                     send(r)?;
                 }
             }
@@ -323,6 +412,9 @@ impl AppServer {
             Ok(v) => v,
             Err(e) => return Some(error(Value::Null, -32700, &format!("parse error: {e}"))),
         };
+        self.handle_value(msg)
+    }
+    fn handle_value(&mut self, msg: Value) -> Option<Value> {
         if !msg.is_object() {
             return Some(error(Value::Null, -32600, "expected one JSON-RPC object"));
         }
@@ -359,9 +451,22 @@ impl AppServer {
                     caps["extensions"] =
                         json!({"io.modelcontextprotocol/ui":{"mimeTypes":[MIME_TYPE]}});
                 }
-                Ok(
-                    json!({"protocolVersion":PROTOCOL_VERSIONS.iter().find(|v|p["protocolVersion"]==**v).unwrap_or(&PROTOCOL_VERSIONS[0]),"capabilities":caps,"serverInfo":{"name":"seamdeck","version":env!("CARGO_PKG_VERSION")}}),
-                )
+                if let Some(t) = &mut self.tools {
+                    t.harness = p["clientInfo"]["name"]
+                        .as_str()
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty());
+                }
+                let mut init = json!({
+                    "protocolVersion":PROTOCOL_VERSIONS.iter().find(|v|p["protocolVersion"]==**v).unwrap_or(&PROTOCOL_VERSIONS[0]),
+                    "capabilities":caps,
+                    "serverInfo":{"name":"seamdeck","version":env!("CARGO_PKG_VERSION")}
+                });
+                if self.tools.is_some() {
+                    init["instructions"] =
+                        json!(format!("{INSTRUCTIONS}\n\n{}", language::WRITING_RULES));
+                }
+                Ok(init)
             }
             "ping" => Ok(json!({})),
             "tools/list" => {
@@ -370,21 +475,31 @@ impl AppServer {
                 } else {
                     "seamdeck_open_insight"
                 };
-                let mut tools = [launcher, "seamdeck_map", "seamdeck_context"]
-                    .into_iter()
-                    .map(|name| {
-                        let mut tool = app_tool(name, self.uri());
-                        if name != launcher {
-                            tool.as_object_mut().unwrap().remove("_meta");
-                        }
-                        tool
-                    })
-                    .collect::<Vec<_>>();
+                let mut tools = if self.tools.is_some() {
+                    let mut list = vec![app_tool(launcher, self.uri())];
+                    list.extend(tools());
+                    list
+                } else {
+                    [launcher, "seamdeck_map", "seamdeck_context"]
+                        .into_iter()
+                        .map(|name| {
+                            let mut tool = app_tool(name, self.uri());
+                            if name != launcher {
+                                tool.as_object_mut().unwrap().remove("_meta");
+                            }
+                            tool
+                        })
+                        .collect::<Vec<_>>()
+                };
                 if !self.ui {
                     for tool in &mut tools {
                         tool.as_object_mut().unwrap().remove("_meta");
                     }
                 } else {
+                    let is_agy = self
+                        .bridge
+                        .as_ref()
+                        .is_some_and(|b| b.host == ANTIGRAVITY_HOST);
                     let entrypoints = ["global", "aux_pane"]
                         .into_iter()
                         .filter(|kind| {
@@ -392,7 +507,13 @@ impl AppServer {
                                 .iter()
                                 .any(|requested| requested == kind)
                         })
-                        .map(|kind| json!({"type":kind,"title":"Seamdeck"}))
+                        .map(|kind| {
+                            if kind == "aux_pane" && is_agy {
+                                json!({"type":kind,"title":"Seamdeck","hideFloatingComposer":true})
+                            } else {
+                                json!({"type":kind,"title":"Seamdeck"})
+                            }
+                        })
                         .collect::<Vec<_>>();
                     tools[0]["_meta"]["com.google.antigravity/ui"]["entrypoints"] =
                         json!(entrypoints);
@@ -420,6 +541,56 @@ impl AppServer {
                         (Some(bridge), true) => bridge.call(p),
                         _ => Err((-32602, format!("unknown app tool {n}"))),
                     };
+                }
+                // Unified mode: route agent write/read/gate tools through the shared `Server` so
+                // `current` repo and cache invalidations stay in sync with the open UI panel.
+                if let Some(server) = &self.tools
+                    && tools().iter().any(|t| t["name"] == n)
+                {
+                    let mut args = p.get("arguments").cloned().unwrap_or(json!({}));
+                    let thread = p["_meta"]["threadId"].as_str();
+                    // An empty `cwd` is the same as none: both mean the repository in view.
+                    let unnamed = args["cwd"].is_null() || args["cwd"] == "";
+                    let root = if args["cwd"].is_string() {
+                        Some(self.resolve(&args, thread).map_err(|e| (-32602, e))?)
+                    } else {
+                        self.current
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone()
+                    };
+                    if args.is_object()
+                        && unnamed
+                        && let Some(r) = &root
+                    {
+                        args["cwd"] = json!(r);
+                    }
+                    let meta = &p["_meta"];
+                    let session = if n == "seamdeck_record_flow" && args["action"] == "review" {
+                        server.reviewer(meta, &args)
+                    } else {
+                        server.session(meta, &args)
+                    };
+                    return Ok(match server.call(n, &args, session) {
+                        Ok(v) => {
+                            if n.starts_with("seamdeck_record_")
+                                && let Some(r) = root.as_deref()
+                            {
+                                seamdeck_core::insight::invalidate(r);
+                            }
+                            json!({
+                                "content": [{"type": "text", "text": match v["text"].as_str() {
+                                    Some(t) if n == "seamdeck_map" => t.to_owned(),
+                                    _ => pretty(&v),
+                                }}],
+                                "structuredContent": v,
+                                "isError": false,
+                            })
+                        }
+                        Err(m) => {
+                            json!({"content": [{"type": "text", "text": m}], "isError": true})
+                        }
+                    });
                 }
                 // `arguments` is optional in MCP; the only one these tools take is `cwd`.
                 let args = p.get("arguments").cloned().unwrap_or(json!({}));
@@ -471,11 +642,46 @@ impl AppServer {
                 Ok(json!({"content":[{"type":"text","text":text}],"isError":false}))
             }
             // A no-step entry for the host's `/` menu; it only asks the agent to call `seamdeck_open`.
-            "prompts/list" if self.bridge.is_some() => Ok(json!({"prompts":[{
-                "name":"seamdeck","title":"Open Seamdeck",
-                "description":"Open Seamdeck: work boards, merge requests and Insight.",
-                "arguments":[{"name":"cwd","description":"Absolute path of the repository","required":false}],
-            }]})),
+            "prompts/list" if self.bridge.is_some() => {
+                let mut prompts = vec![json!({
+                    "name":"seamdeck","title":"Open Seamdeck",
+                    "description":"Open Seamdeck: work boards, merge requests and Insight.",
+                    "arguments":[{"name":"cwd","description":"Absolute path of the repository","required":false}],
+                })];
+                if self.tools.is_some() {
+                    prompts.push(ship_prompt());
+                }
+                Ok(json!({"prompts":prompts}))
+            }
+            "prompts/get"
+                if self.bridge.is_some()
+                    && p["name"] == "seamdeck_ship"
+                    && self.tools.is_some() =>
+            {
+                let args = p.get("arguments").cloned().unwrap_or(json!({}));
+                let arg = |k: &str| args[k].as_str().map(str::to_owned);
+                let mode = Mode::parse(arg("mode").as_deref().unwrap_or("full"))
+                    .ok_or((-32602, "mode must be lite or full".to_owned()))?;
+                let root = self
+                    .resolve(&args, p["_meta"]["threadId"].as_str())
+                    .map_err(|m| (-32602, m))?;
+                let (text, _) = prompt::ship(
+                    &root,
+                    &prompt::ShipInput {
+                        reference: arg("ref").ok_or((-32602, "`ref` is required".to_owned()))?,
+                        url: arg("url"),
+                        title: arg("title"),
+                        branch: arg("branch"),
+                        mode,
+                        language: language::saved(),
+                    },
+                )
+                .map_err(|e| (-32602, e.to_string()))?;
+                Ok(json!({
+                    "description": "Ship an issue with seamdeck: context, open items, checks, gate",
+                    "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+                }))
+            }
             "prompts/get" if self.bridge.is_some() && p["name"] == "seamdeck" => {
                 let how = match p["arguments"]["cwd"].as_str().filter(|c| !c.is_empty()) {
                     Some(c) => format!("with cwd `{c}`"),
@@ -493,7 +699,8 @@ impl AppServer {
                 if p["uri"] != self.uri() {
                     return Err((-32602, "unknown resource".into()));
                 }
-                let mut page = json!({"uri":self.uri(),"mimeType":"text/html;profile=mcp-app","text":self.html});
+                let html = self.html.read_fresh();
+                let mut page = json!({"uri":self.uri(),"mimeType":"text/html;profile=mcp-app","text":html.as_str()});
                 // The page copies text for the user (Copy, Ship with agent); a host that honours the
                 // permission lets the frame use the clipboard directly, others use `os.copy`.
                 let mut ui = serde_json::Map::new();

@@ -80,6 +80,21 @@ export function InsightForRef(props: {
     };
   }, [api, key, topicDir, topics === null, target]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (!project) {
+    if (!host.capabilities.projectPicker) return null;
+    return (
+      <TranslateProvider t={t}>
+        <section className="sd-section sd-ins-ref" aria-label={t("ins.forRef")}>
+          <div className="sd-notice sd-notice-info sd-notice-row">
+            <p>{t(props.mr ? "ins.noProjectForMr" : "ins.noProjectForRef")}</p>
+            <a className="sd-btn sd-btn-primary" href="#/insight?pick=1">
+              {t("ins.pickProject")}
+            </a>
+          </div>
+        </section>
+      </TranslateProvider>
+    );
+  }
   if (!topics?.length) {
     // No topic names this MR: the gate still says why, quietly (never red).
     if (!loadFiles || !gate) return null;

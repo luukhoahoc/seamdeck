@@ -26,6 +26,14 @@ export interface HostPort {
   onLocaleChange?(cb: () => void): () => void;
   /** A host whose open project changes under the page (MCP App) calls back on every change. */
   onProjectChange?(cb: () => void): () => void;
+  /** A host that tracks server-side insight mutations calls back when the revision advances. */
+  onRevisionChange?(cb: () => void): () => void;
+  /** Open a local workspace file inside the host IDE (e.g. Antigravity aux pane fileView). */
+  openWorkspaceFile?(absPath: string): Promise<boolean>;
+  /** Attach a named context block to the user's next conversation message (MCP Apps). */
+  attachContext?(label: string, text: string): Promise<void>;
+  /** Start a background conversation with the given prompt (Antigravity message target: "new"). */
+  startChat?(text: string): Promise<void>;
   /**
    * A host that can show the page both as a full page and as a side panel beside the chat
    * (Hermes). `mode` is where this page is now; `toggle` moves it to the other one.

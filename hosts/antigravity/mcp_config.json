@@ -4,20 +4,10 @@
       "command": "sh",
       "args": [
         "-c",
-        "f=~/.config/seamdeck/secrets.env; if [ -f \"$f\" ] && [ -O \"$f\" ] && [ \"$(stat -c %a \"$f\" 2>/dev/null || stat -f %Lp \"$f\")\" = 600 ]; then set -a; . \"$f\"; set +a; fi; exec \"$1\" mcp --app-html \"$2\" --full --host antigravity",
+        "f=~/.config/seamdeck/secrets.env; if [ -f \"$f\" ] && [ -O \"$f\" ] && [ \"$(stat -c %a \"$f\" 2>/dev/null || stat -f %Lp \"$f\")\" = 600 ]; then set -a; . \"$f\"; set +a; fi; exec \"$1\" mcp --app-html \"$2\" --full --host antigravity --with-tools",
         "seamdeck",
         "${PLUGIN_ROOT}/bin/seamdeck",
         "${PLUGIN_ROOT}/assets/app.html"
-      ],
-      "env": {}
-    },
-    "seamdeck-tools": {
-      "command": "sh",
-      "args": [
-        "-c",
-        "f=~/.config/seamdeck/secrets.env; if [ -f \"$f\" ] && [ -O \"$f\" ] && [ \"$(stat -c %a \"$f\" 2>/dev/null || stat -f %Lp \"$f\")\" = 600 ]; then set -a; . \"$f\"; set +a; fi; exec \"$1\" mcp",
-        "seamdeck",
-        "${PLUGIN_ROOT}/bin/seamdeck"
       ],
       "env": {}
     }

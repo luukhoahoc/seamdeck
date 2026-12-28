@@ -125,6 +125,30 @@ function saveProjects(paths: string[]) {
   projectListeners.forEach((notify) => notify());
 }
 
+const PROJECT_PROMPT_KEY = "seamdeck.insight.projectPromptDismissed";
+const promptListeners = new Set<() => void>();
+const subscribePrompt = (cb: () => void) => {
+  promptListeners.add(cb);
+  return () => { promptListeners.delete(cb); };
+};
+let volatilePromptDismissed = false;
+function readPromptDismissed(): boolean {
+  try { return volatilePromptDismissed || localStorage.getItem(PROJECT_PROMPT_KEY) === "1"; }
+  catch { return volatilePromptDismissed; }
+}
+function dismissProjectPrompt() {
+  volatilePromptDismissed = true;
+  try { localStorage.setItem(PROJECT_PROMPT_KEY, "1"); }
+  catch { /* ignore storage errors in restricted frames */ }
+  promptListeners.forEach((notify) => notify());
+}
+
+/** Whether the user dismissed the startup prompt to pick an Insight project. */
+export function useProjectPromptDismissed(): [boolean, () => void] {
+  const dismissed = useSyncExternalStore(subscribePrompt, readPromptDismissed);
+  return [dismissed, dismissProjectPrompt];
+}
+
 export type InsTab =
   "brief" | "checks" | "flows" | "open" | "decisions" | "map" | "charts";
 const TABS: InsTab[] = [
@@ -238,10 +262,17 @@ function ProjectPage(props: Parameters<typeof InsightPage>[0] & {
   const [err, setErr] = useState<string | null>(null);
   const [stamp, setStamp] = useState("");
   const sig = useRef(res ? signature(res) : "");
+  const serverStamp = useRef<string | null>(null);
 
-  const tick = useCallback(async () => {
+  const tick = useCallback(async (force = false) => {
     if (!api) return;
     try {
+      const st = await api.stamp().catch(() => null);
+      if (!force && sig.current && st && st.stamp === serverStamp.current) {
+        setErr(null);
+        return;
+      }
+      if (st) serverStamp.current = st.stamp;
       const r = await api.read();
       if (project)
         void refreshOverview(host, project, r).catch(() => undefined);
@@ -262,15 +293,20 @@ function ProjectPage(props: Parameters<typeof InsightPage>[0] & {
   useEffect(() => {
     const last = project ? lastRead.get(project) : undefined;
     sig.current = last ? signature(last) : "";
+    serverStamp.current = null;
     setRes(last ?? null);
     setErr(null);
-    void tick();
+    void tick(true);
     const h = setInterval(
-      () => document.visibilityState === "visible" && void tick(),
+      () => document.visibilityState === "visible" && void tick(false),
       POLL,
     );
-    return () => clearInterval(h);
-  }, [tick]);
+    const offRev = host.onRevisionChange?.(() => void tick(true));
+    return () => {
+      clearInterval(h);
+      offRev?.();
+    };
+  }, [tick, host]);
 
   const topics = res?.topics ?? [];
   const slug = props.params.get("topic");
@@ -2532,6 +2568,20 @@ export function CheckRow(props: {
                         onClick={() => host.openUrl(e, true)}
                       >
                         {e}
+                      </button>
+                    ) : host.openWorkspaceFile && host.project() && /^[\w./-]+\.[a-z0-9]+(?::\d+)?$/i.test(e.trim()) ? (
+                      <button
+                        key={e}
+                        type="button"
+                        className="sd-linkbtn"
+                        onClick={() => {
+                          const clean = e.trim().replace(/:\d+$/, "");
+                          const root = host.project()!;
+                          const abs = clean.startsWith("/") ? clean : `${root.replace(/\/$/, "")}/${clean}`;
+                          void host.openWorkspaceFile?.(abs);
+                        }}
+                      >
+                        <code>{e}</code>
                       </button>
                     ) : (
                       <code key={e}>{e}</code>

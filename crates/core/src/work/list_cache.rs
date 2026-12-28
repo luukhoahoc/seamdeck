@@ -1,6 +1,6 @@
 //! Process-local tracker replies. The panel renders a stale hit, then requests `refresh`.
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use super::WorkError;
@@ -11,7 +11,7 @@ const MAX_AGE: Duration = Duration::from_secs(300);
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ENTRIES: usize = 128;
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) enum Key {
     Cli(String, Vec<String>),
     Http(HttpRequest),
@@ -35,6 +35,28 @@ static LISTS: Mutex<Cache> = Mutex::new(Cache {
     entries: VecDeque::new(),
     generation: 0,
 });
+
+/// Set to `true` and signalled when the request that others wait on has finished.
+type Done = Arc<(Mutex<bool>, Condvar)>;
+static IN_FLIGHT: LazyLock<Mutex<Vec<(Key, Done)>>> = LazyLock::new(Mutex::default);
+
+struct FlightGuard {
+    key: Key,
+    done: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl Drop for FlightGuard {
+    fn drop(&mut self) {
+        if let Ok(mut list) = IN_FLIGHT.lock() {
+            list.retain(|(k, d)| !(k == &self.key && Arc::ptr_eq(d, &self.done)));
+        }
+        let (m, cv) = &*self.done;
+        if let Ok(mut finished) = m.lock() {
+            *finished = true;
+            cv.notify_all();
+        }
+    }
+}
 
 pub(crate) fn invalidate() {
     let mut cache = LISTS.lock().unwrap();
@@ -111,16 +133,45 @@ pub(crate) fn request(
         return fetch().map(|out| (out, false));
     }
     let key = key();
-    let (generation, started) = {
-        let cache = LISTS.lock().unwrap();
-        if mode == Some("prefer")
-            && let Some(hit) = cache.get(&key)
-        {
+    let mut waited = false;
+    let guard = loop {
+        let cache_hit = {
+            let cache = LISTS.lock().unwrap();
+            (mode == Some("prefer") || waited)
+                .then(|| cache.get(&key))
+                .flatten()
+        };
+        if let Some(hit) = cache_hit {
             return Ok(hit);
         }
+        let waiter = {
+            let mut flight = IN_FLIGHT.lock().unwrap();
+            if let Some((_, existing)) = flight.iter().find(|(k, _)| k == &key) {
+                Some(existing.clone())
+            } else {
+                let done = Arc::new((Mutex::new(false), Condvar::new()));
+                flight.push((key.clone(), done.clone()));
+                break FlightGuard {
+                    key: key.clone(),
+                    done,
+                };
+            }
+        };
+        if let Some(done) = waiter {
+            let (m, cv) = &*done;
+            let mut finished = m.lock().unwrap();
+            while !*finished {
+                finished = cv.wait(finished).unwrap();
+            }
+            waited = true;
+        }
+    };
+    let (generation, started) = {
+        let cache = LISTS.lock().unwrap();
         (cache.generation, Instant::now())
     };
     let result = fetch();
+    drop(guard);
     // A successful process/HTTP status can still carry a GraphQL error or malformed JSON.
     let valid = result.as_ref().ok().filter(|out| {
         serde_json::from_str::<serde_json::Value>(out).is_ok_and(|v| {

@@ -17,24 +17,53 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 let mermaidReady: Promise<typeof import("mermaid").default> | null = null;
+let mermaidTheme: "dark" | "neutral" | null = null;
+const svgCache = new Map<string, string>();
+const MAX_SVG_CACHE = 48;
 let seq = 0;
+
+function currentTheme(): "dark" | "neutral" {
+  const hostTheme = document.documentElement.dataset.hostTheme;
+  if (hostTheme === "light") return "neutral";
+  if (hostTheme === "dark") return "dark";
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "neutral";
+}
+
 async function renderMermaid(source: string): Promise<string> {
-  mermaidReady ??= loadMermaid().then((m) => {
-    const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
-    m.initialize({
+  const theme = currentTheme();
+  const key = `${theme}:${source}`;
+  const hit = svgCache.get(key);
+  if (hit) {
+    // Refresh insertion order for simple LRU eviction.
+    svgCache.delete(key);
+    svgCache.set(key, hit);
+    return hit;
+  }
+  mermaidReady ??= loadMermaid().catch((e) => {
+    mermaidReady = null;
+    throw e;
+  });
+  const mermaid = await mermaidReady;
+  if (mermaidTheme !== theme) {
+    mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
-      theme: dark ? "dark" : "neutral",
+      theme,
       fontFamily: "Inter, system-ui, sans-serif",
       // labels as SVG text: the picture is shown as an image, where HTML labels would not draw
       flowchart: { htmlLabels: false },
       htmlLabels: false,
     });
-    return m;
-  });
-  const mermaid = await mermaidReady;
+    mermaidTheme = theme;
+  }
   const { svg } = await mermaid.render(`sd-mmd-${++seq}`, source);
-  return naturalSize(svg);
+  const out = naturalSize(svg);
+  if (svgCache.size >= MAX_SVG_CACHE) {
+    const oldest = svgCache.keys().next().value;
+    if (oldest !== undefined) svgCache.delete(oldest);
+  }
+  svgCache.set(key, out);
+  return out;
 }
 
 /**

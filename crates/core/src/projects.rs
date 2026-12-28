@@ -8,10 +8,12 @@
 //!   That is a SQLite file and core has no SQLite reader, so its bytes are scanned for the URIs; a
 //!   URI that is not a directory inside a Git work tree is dropped, so stray text cannot add a row.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
@@ -33,6 +35,29 @@ pub struct Found {
     pub topics: Option<usize>,
     /// A linked work tree of another checkout, not the checkout itself.
     pub worktree: bool,
+}
+
+const DISCOVER_TTL: Duration = Duration::from_secs(15);
+type Discovered = HashMap<PathBuf, (Instant, Vec<Found>)>;
+static DISCOVER_CACHE: LazyLock<Mutex<Discovered>> = LazyLock::new(Mutex::default);
+
+/// Cached [`discover`] for UI pickers; refreshes after 15 s or when `refresh` is true.
+pub fn discover_cached(home: &Path, refresh: bool) -> Vec<Found> {
+    if !refresh
+        && let Ok(cache) = DISCOVER_CACHE.lock()
+        && let Some((at, rows)) = cache.get(home)
+        && at.elapsed() < DISCOVER_TTL
+    {
+        return rows.clone();
+    }
+    let rows = discover(home);
+    if let Ok(mut cache) = DISCOVER_CACHE.lock() {
+        if cache.len() >= 8 && !cache.contains_key(home) {
+            cache.clear();
+        }
+        cache.insert(home.to_path_buf(), (Instant::now(), rows.clone()));
+    }
+    rows
 }
 
 /// Every Git repository the harnesses of `home` know, topics first, at most [`MAX_ROWS`].

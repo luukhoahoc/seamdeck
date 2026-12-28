@@ -3,10 +3,15 @@
 //! topic file. Everything stays inside `<project>/docs/insights/` and never follows a symlink
 //! (BR-I01, BR-I02).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
+#[cfg(not(unix))]
+use std::time::UNIX_EPOCH;
 
 use globset::{Glob, GlobSetBuilder};
 use serde_json::{Value, json};
@@ -95,8 +100,171 @@ fn topic_files(project: &Path) -> Result<(Vec<PathBuf>, Vec<Value>), WorkError> 
     Ok((files, errors))
 }
 
+/// Monotonic counter bumped whenever Seamdeck itself mutates insight files.
+static REVISION: AtomicU64 = AtomicU64::new(1);
+/// A cached reply with the stamp it was built from.
+type Stamped<K> = LazyLock<Mutex<HashMap<K, (String, Value)>>>;
+static READ_CACHE: Stamped<PathBuf> = LazyLock::new(Mutex::default);
+static STALE_CACHE: Stamped<(PathBuf, String)> = LazyLock::new(Mutex::default);
+const MAX_CACHE_PROJECTS: usize = 32;
+const MAX_STALE_ENTRIES: usize = 256;
+
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Relaxed)
+}
+
+/// Drop cached insight reads and staleness verdicts for `project` and bump the revision.
+pub fn invalidate(project: &Path) {
+    REVISION.fetch_add(1, Ordering::Relaxed);
+    let key = project.to_path_buf();
+    if let Ok(mut cache) = READ_CACHE.lock() {
+        cache.remove(&key);
+    }
+    if let Ok(mut stale) = STALE_CACHE.lock() {
+        stale.retain(|(p, _), _| p != &key);
+    }
+}
+
+fn hash_meta(h: &mut impl Hasher, name: &str, m: &fs::Metadata) {
+    name.hash(h);
+    m.len().hash(h);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        m.ino().hash(h);
+        m.mtime().hash(h);
+        m.mtime_nsec().hash(h);
+        m.ctime().hash(h);
+        m.ctime_nsec().hash(h);
+    }
+    #[cfg(not(unix))]
+    if let Ok(t) = m
+        .modified()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).map_err(std::io::Error::other))
+    {
+        t.as_nanos().hash(h);
+    }
+}
+
+fn hash_dir_entries(h: &mut impl Hasher, dir: &Path, label: &str) {
+    let Ok(m) = fs::symlink_metadata(dir) else {
+        return;
+    };
+    hash_meta(h, label, &m);
+    if !m.is_dir() {
+        return;
+    }
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut names: Vec<_> = rd.flatten().map(|e| e.file_name()).collect();
+    names.sort();
+    for name in names {
+        let s = name.to_string_lossy();
+        s.hash(h);
+        if let Ok(em) = fs::symlink_metadata(dir.join(&name)) {
+            hash_meta(h, &s, &em);
+        }
+    }
+}
+
+/// Fast stat-only fingerprint of `docs/insights/` so polling skips JSON parsing when unchanged.
+pub fn fingerprint(project: &Path) -> String {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    revision().hash(&mut h);
+    let root = root(project);
+    let Ok(rm) = fs::symlink_metadata(&root) else {
+        return format!("{:016x}-none", h.finish());
+    };
+    hash_meta(&mut h, DEFAULT_ROOT, &rm);
+    if !rm.is_dir() {
+        return format!("{:016x}-nosub", h.finish());
+    }
+    let Ok(entries) = fs::read_dir(&root) else {
+        return format!("{:016x}-err", h.finish());
+    };
+    let mut dirs: Vec<_> = entries.flatten().map(|e| e.file_name()).collect();
+    dirs.sort();
+    for name in dirs {
+        let s = name.to_string_lossy();
+        let p = root.join(&name);
+        let Ok(dm) = fs::symlink_metadata(&p) else {
+            continue;
+        };
+        hash_meta(&mut h, &s, &dm);
+        if dm.is_dir() {
+            if let Ok(fm) = fs::symlink_metadata(p.join(INSIGHT_FILE)) {
+                hash_meta(&mut h, INSIGHT_FILE, &fm);
+            }
+            hash_dir_entries(&mut h, &p.join("diagrams"), "diagrams");
+            hash_dir_entries(&mut h, &p.join("charts"), "charts");
+        }
+    }
+    format!("{:016x}", h.finish())
+}
+
+fn git_head_sig(project: &Path) -> String {
+    let dot_git = project.join(".git");
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else if dot_git.is_file() {
+        let Ok(txt) = fs::read_to_string(&dot_git) else {
+            return String::new();
+        };
+        let Some(rest) = txt.lines().find_map(|l| l.strip_prefix("gitdir:")) else {
+            return String::new();
+        };
+        let p = PathBuf::from(rest.trim());
+        if p.is_absolute() { p } else { project.join(p) }
+    } else {
+        return "nogit".to_owned();
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let head_path = git_dir.join("HEAD");
+    if let Ok(head_text) = fs::read_to_string(&head_path) {
+        head_text.hash(&mut h);
+        if let Some(r) = head_text.trim().strip_prefix("ref:") {
+            let r = r.trim();
+            let ref_path = git_dir.join(r);
+            if let Ok(val) = fs::read_to_string(&ref_path) {
+                val.hash(&mut h);
+            } else {
+                let packed = git_dir.join("packed-refs");
+                if let Ok(pm) = fs::symlink_metadata(&packed) {
+                    hash_meta(&mut h, "packed-refs", &pm);
+                }
+                if let Ok(common) = fs::read_to_string(git_dir.join("commondir")) {
+                    let cp = git_dir.join(common.trim());
+                    if let Ok(val) = fs::read_to_string(cp.join(r)) {
+                        val.hash(&mut h);
+                    } else if let Ok(pm) = fs::symlink_metadata(cp.join("packed-refs")) {
+                        hash_meta(&mut h, "common-packed-refs", &pm);
+                    }
+                }
+            }
+        }
+    }
+    format!("{:016x}", h.finish())
+}
+
+/// `insight.stamp {project}`: lightweight change stamp without reading or validating topic files.
+pub fn stamp(project: &Path) -> Result<Value, WorkError> {
+    Ok(json!({
+        "root": DEFAULT_ROOT,
+        "revision": revision(),
+        "stamp": fingerprint(project),
+    }))
+}
+
 /// `insight.read {project}`: every topic, each bad file as its own error card (BR-I04).
+/// Cached in-process by the stat-only fingerprint of `docs/insights/`.
 pub fn read(project: &Path) -> Result<Value, WorkError> {
+    let fp = fingerprint(project);
+    let key = project.to_path_buf();
+    if let Ok(cache) = READ_CACHE.lock()
+        && let Some((cached_fp, val)) = cache.get(&key)
+        && cached_fp == &fp
+    {
+        return Ok(val.clone());
+    }
     let (files, mut errors) = topic_files(project)?;
     let report = scan::validate_files(&files);
     let valid: HashSet<&PathBuf> = report.topics.iter().map(|(f, _)| f).collect();
@@ -131,7 +299,14 @@ pub fn read(project: &Path) -> Result<Value, WorkError> {
         errors.push(json!({"file": rel(project, file), "diagnostics": diags}));
     }
     errors.sort_by(|a, b| a["file"].as_str().cmp(&b["file"].as_str()));
-    Ok(json!({"root": DEFAULT_ROOT, "topics": topics, "errors": errors}))
+    let out = json!({"root": DEFAULT_ROOT, "topics": topics, "errors": errors});
+    if let Ok(mut cache) = READ_CACHE.lock() {
+        if cache.len() >= MAX_CACHE_PROJECTS && !cache.contains_key(&key) {
+            cache.clear();
+        }
+        cache.insert(key, (fp, out.clone()));
+    }
+    Ok(out)
 }
 
 /// Chart file names of one topic dir, sorted; how many more were left out (BR-I03).
@@ -364,6 +539,7 @@ pub fn delete(project: &Path, path: &str, allowed: bool) -> Result<Value, WorkEr
     }
     let p = topic_path(project, path, false, false)?;
     fs::remove_file(&p).map_err(|e| WorkError::Failed(format!("{path}: {e}")))?;
+    invalidate(project);
     Ok(json!({"deleted": path}))
 }
 
@@ -396,6 +572,16 @@ pub(crate) fn is_sha(s: &str) -> bool {
 ///   repo when `covers` is missing.
 /// - not a git repo: `stale: null` (unknown, not "fresh").
 pub fn stale(project: &Path, topic: &str) -> Result<Value, WorkError> {
+    let fp = fingerprint(project);
+    let head_sig = git_head_sig(project);
+    let cache_key = (project.to_path_buf(), topic.to_owned());
+    let stamp = format!("{fp}:{head_sig}");
+    if let Ok(cache) = STALE_CACHE.lock()
+        && let Some((cached_stamp, val)) = cache.get(&cache_key)
+        && cached_stamp == &stamp
+    {
+        return Ok(val.clone());
+    }
     let all = read(project)?;
     let t = all["topics"]
         .as_array()
@@ -424,7 +610,14 @@ pub fn stale(project: &Path, topic: &str) -> Result<Value, WorkError> {
         };
         rows.push(json!({"id": c.id, "stale": stale, "reason": reason, "changed": changed}));
     }
-    Ok(json!({"topic": topic, "head": head, "checks": rows}))
+    let out = json!({"topic": topic, "head": head, "checks": rows});
+    if let Ok(mut cache) = STALE_CACHE.lock() {
+        if cache.len() >= MAX_STALE_ENTRIES && !cache.contains_key(&cache_key) {
+            cache.clear();
+        }
+        cache.insert(cache_key, (stamp, out.clone()));
+    }
+    Ok(out)
 }
 
 fn judge(

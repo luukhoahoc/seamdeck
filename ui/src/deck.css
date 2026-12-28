@@ -628,11 +628,16 @@
 .sd-flow-subject .sd-cs { vertical-align: -3px; }
 .sd-flow-subject .sd-linkbtn { display: flex; align-items: center; gap: 4px; text-align: left; }
 .sd-dialog:has(.sd-flow-subject) { width: min(620px, calc(100vw - 32px)); }
-/* The strip already says what comes next, so the drawer's own Ship button steps aside. */
-.sd-drawer:has(.sd-flow) .sd-ship { display: none; }
 @media (max-width: 760px) {
   .sd-topic > .sd-flow { margin: 12px 16px 0; }
 }
 @container (max-width: 460px) {
   .sd-flow-act, .sd-flow-act .sd-btn { flex: 1 1 100%; justify-content: center; }
 }
+
+.sd-project-prompt { align-items: center; gap: 10px 12px; }
+.sd-project-prompt > .sd-icon { flex: none; color: var(--sd-accent); }
+.sd-project-prompt > p { margin: 0; font-size: 13px; color: var(--sd-fg-2); }
+.sd-project-prompt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sd-nav-muted { color: var(--sd-accent); }
+.sd-ship:disabled { opacity: 0.55; cursor: not-allowed; }

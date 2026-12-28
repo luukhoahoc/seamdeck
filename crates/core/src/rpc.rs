@@ -82,7 +82,7 @@ impl From<WorkError> for RpcError {
     }
 }
 
-pub const METHODS: [&str; 29] = [
+pub const METHODS: [&str; 32] = [
     "ping",
     "os.notify",
     "os.copy",
@@ -90,6 +90,8 @@ pub const METHODS: [&str; 29] = [
     "files.set",
     "files.pickDir",
     "files.save",
+    "ui.state.get",
+    "ui.state.set",
     "work.cli",
     "work.http",
     "work.upload",
@@ -100,6 +102,7 @@ pub const METHODS: [&str; 29] = [
     "work.check",
     "work.audit.list",
     "insight.projects",
+    "insight.stamp",
     "insight.read",
     "insight.file",
     "insight.stale",
@@ -149,6 +152,19 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
             let text = str_param(params, "text")?;
             crate::clipboard::copy(text).map_err(WorkError::Failed)?;
             Ok(json!({"copied": true}))
+        }
+        "ui.state.get" => {
+            let path = ui_state_path(ctx)?;
+            Ok(load_ui_state(&path)?)
+        }
+        "ui.state.set" => {
+            let path = ui_state_path(ctx)?;
+            let state = params
+                .get("state")
+                .filter(|v| v.is_object())
+                .ok_or_else(|| RpcError::params("state must be an object"))?;
+            save_ui_state(&path, state)?;
+            Ok(json!({"saved": true}))
         }
         "files.get" => Ok(files_state(&load(ctx)?.files)),
         "files.set" => {
@@ -352,8 +368,13 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 return Ok(json!({"roots": roots, "partial": partial}));
             }
             let home = std::env::home_dir().unwrap_or_default();
-            Ok(json!({"projects": crate::projects::discover(&home)}))
+            let refresh = params
+                .get("refresh")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            Ok(json!({"projects": crate::projects::discover_cached(&home, refresh)}))
         }
+        "insight.stamp" => Ok(insight::stamp(&project(params)?)?),
         "insight.read" => Ok(insight::read(&project(params)?)?),
         "insight.file" => Ok(insight::file(
             &project(params)?,
@@ -476,6 +497,7 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 session: None,
             };
             flow::record(&project, topic, change, ApprovalVia::Panel, by)?;
+            insight::invalidate(&project);
             Ok(json!({"flow": flow::topic_state(&project, topic)?}))
         }
         "insight.language" => {
@@ -655,6 +677,84 @@ fn files_state(s: &config::FileSettings) -> Value {
         "folderLabel": files::display(&dir),
         "defaultFolder": files::display(&files::default_dir()),
         "dialog": files::has_dialog(),
+    })
+}
+
+const UI_STATE_MAX: u64 = 64 * 1024;
+
+fn ui_state_path(ctx: &Context) -> Result<PathBuf, RpcError> {
+    let base = ctx
+        .audit_path
+        .as_deref()
+        .and_then(|p| p.parent())
+        .or_else(|| ctx.config_path.parent())
+        .ok_or_else(|| RpcError::config("cannot find state directory for ui state"))?;
+    Ok(base.join(format!("ui-state-{}.json", ctx.host)))
+}
+
+fn load_ui_state(path: &std::path::Path) -> Result<Value, RpcError> {
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({"state": {}})),
+        Err(e) => return Err(RpcError::config(format!("{}: {e}", path.display()))),
+    };
+    if !meta.file_type().is_file() || meta.len() > UI_STATE_MAX {
+        return Ok(json!({"state": {}}));
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| RpcError::config(format!("{}: {e}", path.display())))?;
+    let state: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({}));
+    if !state.is_object() {
+        return Ok(json!({"state": {}}));
+    }
+    Ok(json!({"state": state}))
+}
+
+fn save_ui_state(path: &std::path::Path, state: &Value) -> Result<(), RpcError> {
+    let text = serde_json::to_string(state).map_err(|e| RpcError::params(e.to_string()))?;
+    if text.len() as u64 > UI_STATE_MAX {
+        return Err(RpcError::params("ui state exceeds 64 KiB"));
+    }
+    let dir = path
+        .parent()
+        .ok_or_else(|| RpcError::config("ui state path has no directory"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .map_err(|e| RpcError::config(format!("{}: {e}", dir.display())))?;
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(dir)
+        .map_err(|e| RpcError::config(format!("{}: {e}", dir.display())))?;
+    let tmp = dir.join(format!(".ui-state.{}.tmp", std::process::id()));
+    let res = (|| -> std::io::Result<()> {
+        let _ = std::fs::remove_file(&tmp);
+        use std::io::Write;
+        #[cfg(unix)]
+        let mut f = {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)?
+        };
+        #[cfg(not(unix))]
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    res.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        RpcError::config(format!("{}: {e}", path.display()))
     })
 }
 

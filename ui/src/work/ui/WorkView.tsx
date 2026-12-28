@@ -86,6 +86,7 @@ export function WorkView(props: {
   params: Params;
   setParams: SetParams;
   lead: ReactNode;
+  banner?: ReactNode;
   onEditView: (id: string | null) => void;
   go: (href: string) => void;
 }) {
@@ -549,6 +550,7 @@ export function WorkView(props: {
                   .then((r) => r.text)
             : undefined
         }
+        shipDisabledHint={!project && host.capabilities.projectPicker ? t("ship.needProject") : undefined}
       />
     ) : opened && data?.kind === "mrs" ? (
       <MrDrawer
@@ -602,6 +604,7 @@ export function WorkView(props: {
       <LabelColors.Provider value={colors}>
         <DetailMode.Provider value={detailMode}>
           {header}
+          {props.banner}
           {error && data ? (
             <div
               className="sd-notice sd-notice-error sd-notice-row sd-inset"

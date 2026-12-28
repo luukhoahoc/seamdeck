@@ -74,6 +74,7 @@ export type FileResult =
 
 export function insightApi(h: HostPort, project: string) {
   return {
+    stamp: () => h.invoke<{ root: string; revision: number; stamp: string }>("insight.stamp", { project }),
     read: () => h.invoke<ReadResult>("insight.read", { project }),
     stale: (topic: string) =>
       h.invoke<StaleResult>("insight.stale", { project, topic }),

@@ -5,10 +5,11 @@
 //! Capabilities (`hosts`) are not part of `work.config.set`: they change through their own
 //! command, which appends every change to the audit log (BR-W02).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -417,11 +418,59 @@ pub fn read_last_lines(path: &Path, n: usize) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Read `work.json`; a missing file is an empty config.
+#[derive(PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    mtime: i64,
+    #[cfg(unix)]
+    mtime_nsec: i64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
+    #[cfg(not(unix))]
+    modified: Option<std::time::SystemTime>,
+}
+
+impl FileStamp {
+    fn of(m: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Self {
+                len: m.len(),
+                ino: m.ino(),
+                mtime: m.mtime(),
+                mtime_nsec: m.mtime_nsec(),
+                ctime: m.ctime(),
+                ctime_nsec: m.ctime_nsec(),
+            }
+        }
+        #[cfg(not(unix))]
+        Self {
+            len: m.len(),
+            modified: m.modified().ok(),
+        }
+    }
+}
+
+static CONFIG_CACHE: LazyLock<Mutex<HashMap<PathBuf, (FileStamp, WorkConfig)>>> =
+    LazyLock::new(Mutex::default);
+
+/// Read `work.json`; a missing file is an empty config. Stat-cached in memory so frequent RPCs
+/// (`ping`, `work.cli`, `work.http`) avoid re-parsing when the file has not changed.
 pub fn load(path: &Path) -> Result<WorkConfig, String> {
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(WorkConfig::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Ok(mut cache) = CONFIG_CACHE.lock() {
+                cache.remove(path);
+            }
+            return Ok(WorkConfig::default());
+        }
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
     if !meta.file_type().is_file() {
@@ -433,6 +482,13 @@ pub fn load(path: &Path) -> Result<WorkConfig, String> {
     if meta.len() > MAX_BYTES {
         return Err(format!("{}: larger than 1 MB", path.display()));
     }
+    let stamp = FileStamp::of(&meta);
+    if let Ok(cache) = CONFIG_CACHE.lock()
+        && let Some((cached_stamp, cfg)) = cache.get(path)
+        && cached_stamp == &stamp
+    {
+        return Ok(cfg.clone());
+    }
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let de = &mut serde_json::Deserializer::from_str(&text);
     let cfg: WorkConfig = serde_path_to_error::deserialize(de)
@@ -440,6 +496,12 @@ pub fn load(path: &Path) -> Result<WorkConfig, String> {
     let p = cfg.problems();
     if !p.is_empty() {
         return Err(format!("{}: {}", path.display(), p.join("; ")));
+    }
+    if let Ok(mut cache) = CONFIG_CACHE.lock() {
+        if cache.len() >= 16 && !cache.contains_key(path) {
+            cache.clear();
+        }
+        cache.insert(path.to_path_buf(), (stamp, cfg.clone()));
     }
     Ok(cfg)
 }
@@ -470,10 +532,16 @@ pub fn save(path: &Path, cfg: &WorkConfig) -> Result<(), String> {
         f.sync_all()?;
         fs::rename(&tmp, path)
     };
-    write().map_err(|e| {
+    let res = write().map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("{}: {e}", path.display())
-    })
+    });
+    if res.is_ok()
+        && let Ok(mut cache) = CONFIG_CACHE.lock()
+    {
+        cache.remove(path);
+    }
+    res
 }
 
 #[cfg(unix)]

@@ -1,7 +1,7 @@
 import type { Connection } from "@schema/Connection";
 import { Boundary } from "../kit/Boundary";
 import type { View } from "@schema/View";
-import { Layers, Maximize2, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { FolderPlus, Layers, Maximize2, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Pong, coreApi } from "../core/api";
 import { useHost } from "../host/context";
@@ -19,7 +19,7 @@ import { EditDialog, type EditTarget } from "../work/ui/EditDialog";
 import { SettingsPage, type Tab } from "../settings/SettingsPage";
 import { resolve } from "../work/transport";
 import { KIND_ICON, State, WorkView } from "../work/ui/WorkView";
-import { InsightPage, useProject } from "../insight/InsightPage";
+import { InsightPage, useProject, useProjectPromptDismissed } from "../insight/InsightPage";
 import { useOverview, useQueueCounts } from "../insight/overview";
 import { type Route, useRoute, viewHref } from "./route";
 
@@ -356,6 +356,12 @@ function InsightNav({ route }: { route: Route }) {
         <span className="sd-nav-text">{t("nav.attention")}</span>
         {nAttn ? <span className="sd-badge sd-bad">{nAttn}</span> : null}
       </a>
+      {!project && host.capabilities.projectPicker ? (
+        <a className="sd-nav sd-nav-muted" href="#/insight?pick=1">
+          <FolderPlus className="sd-icon" />
+          <span className="sd-nav-text">{t("ins.pickProject")}</span>
+        </a>
+      ) : null}
     </div>
   );
 }
@@ -398,6 +404,24 @@ function Crumbs({ route }: { route: Route }) {
   return <div className="sd-crumbs" />;
 }
 
+function ProjectPromptBanner() {
+  const t = useT();
+  const host = useHost();
+  const [project] = useProject();
+  const [dismissed, dismiss] = useProjectPromptDismissed();
+  if (!host.capabilities.projectPicker || project || dismissed) return null;
+  return (
+    <div className="sd-notice sd-notice-info sd-notice-row sd-inset sd-project-prompt" role="region" aria-label={t("ins.pickProject")}>
+      <FolderPlus className="sd-icon" />
+      <p>{t("ins.projectPromptBody")}</p>
+      <div className="sd-project-prompt-actions">
+        <a className="sd-btn sd-btn-primary" href="#/insight?pick=1">{t("ins.pickProject")}</a>
+        <button type="button" className="sd-btn sd-btn-ghost" onClick={dismiss}>{t("ins.projectPromptLater")}</button>
+      </div>
+    </div>
+  );
+}
+
 function Page(props: {
   route: Route;
   loaded: Loaded;
@@ -409,6 +433,7 @@ function Page(props: {
 }) {
   const t = useT();
   const { route, loaded, go } = props;
+  const promptBanner = route.page === "insight" || route.page === "settings" ? null : <ProjectPromptBanner />;
 
   if (route.page === "settings")
     return (
@@ -432,11 +457,14 @@ function Page(props: {
   if (route.page === "home" || loaded.views.length === 0) {
     const hasConn = loaded.connections.length > 0;
     return (
-      <State icon={<Layers className="sd-icon" />} title={hasConn ? t("home.titleView") : t("home.title")} text={hasConn ? t("home.bodyView") : t("home.body")}>
-        <button type="button" className="sd-btn sd-btn-primary" onClick={() => props.onEdit(hasConn ? "view" : "conn", null)}>
-          {hasConn ? t("view.new") : t("conn.add")}
-        </button>
-      </State>
+      <>
+        {promptBanner}
+        <State icon={<Layers className="sd-icon" />} title={hasConn ? t("home.titleView") : t("home.title")} text={hasConn ? t("home.bodyView") : t("home.body")}>
+          <button type="button" className="sd-btn sd-btn-primary" onClick={() => props.onEdit(hasConn ? "view" : "conn", null)}>
+            {hasConn ? t("view.new") : t("conn.add")}
+          </button>
+        </State>
+      </>
     );
   }
 
@@ -474,6 +502,7 @@ function Page(props: {
       params={route.params}
       setParams={setParams}
       lead={props.lead}
+      banner={promptBanner}
       go={go}
       onEditView={(id) => props.onEdit("view", id)}
     />

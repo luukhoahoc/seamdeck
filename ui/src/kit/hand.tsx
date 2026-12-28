@@ -36,6 +36,17 @@ export function useHand() {
         }
       };
       const copied = msg.copied ?? t("ins.copiedPrompt");
+      if (host.attachContext) {
+        const first = text.split("\n").map((l) => l.trim()).find(Boolean) ?? "Seamdeck";
+        const label = first.length > 48 ? `${first.slice(0, 47)}…` : first;
+        try {
+          await host.attachContext(label, text);
+          notify(msg.added ?? t("drawer.added"));
+          return;
+        } catch {
+          // fall through to send/copy when the surface drops updateModelContext
+        }
+      }
       if (!host.addToChat) return copy(copied);
       if (host.capabilities.composer === "send") {
         if (!ask) return copy(copied);

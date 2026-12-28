@@ -45,6 +45,8 @@ export function IssueDrawer(props: {
   extra?: (t: Ticket) => ReactNode;
   /** P2j: the agent brief to ship this issue (insight.shipPrompt). */
   ship?: (t: Ticket) => Promise<string>;
+  /** Shown as a disabled tooltip on Ship when no project is picked yet. */
+  shipDisabledHint?: string;
   /** Emoji reactions on the issue and its comments. */
   reactions?: ReactionClient;
   /** What a reaction to the issue itself names (reactions.ts). */
@@ -202,7 +204,7 @@ export function IssueDrawer(props: {
   return (
     <CommentProvider value={commentState}>
     <ReactCtx.Provider value={reacts}>
-    <DrawerShell label={base.key} item={base} onClose={props.onClose} foot={foot} ship={props.ship ? () => props.ship!(props.ticket) : undefined}>
+    <DrawerShell label={base.key} item={base} onClose={props.onClose} foot={foot} ship={props.ship ? () => props.ship!(props.ticket) : undefined} shipDisabledHint={props.shipDisabledHint}>
       {conflict ? (
         <div className="sd-notice sd-notice-warn sd-notice-row" role="alert">
           <p>{t("drawer.conflict")}</p>

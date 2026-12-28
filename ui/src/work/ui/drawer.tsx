@@ -116,6 +116,8 @@ export function DrawerShell(props: {
   crumb?: ReactNode;
   /** P2j: a brief for the agent to ship this item; it goes in the composer and is never sent (BR-X04). */
   ship?: () => Promise<string>;
+  /** When `ship` is unavailable because no project is selected, show the button disabled with this hint. */
+  shipDisabledHint?: string;
   /** Opens the item's editor; left out when the item cannot be edited or is being edited. */
   edit?: { label: string; onClick: () => void };
 }) {
@@ -161,8 +163,14 @@ export function DrawerShell(props: {
       <header className="sd-drawer-head">
         {props.crumb ?? <span className="sd-key">{props.item.key}</span>}
         <span className="sd-toolbar-gap" />
-        {props.ship ? (
-          <button type="button" className="sd-btn sd-btn-primary sd-ship" title={t(sends ? "ship.hintSend" : host.addToChat ? "ship.hint" : "ship.hintCopy")} disabled={shipping} onClick={() => void ship()}>
+        {props.ship || props.shipDisabledHint ? (
+          <button
+            type="button"
+            className="sd-btn sd-btn-primary sd-ship"
+            title={props.ship ? t(sends ? "ship.hintSend" : host.addToChat ? "ship.hint" : "ship.hintCopy") : props.shipDisabledHint}
+            disabled={shipping || !props.ship}
+            onClick={() => void ship()}
+          >
             <Rocket className="sd-icon" />
             {t("ship.button")}
           </button>

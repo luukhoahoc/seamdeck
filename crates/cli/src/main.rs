@@ -104,6 +104,10 @@ enum Command {
         /// support (Claude Desktop sends empty capabilities and still renders the page).
         #[arg(long, requires = "app_html")]
         assume_ui: bool,
+        /// With --full: also serve all agent write/gate tools on this same MCP server so the UI
+        /// panel and agent share one process, active repository and cache invalidation.
+        #[arg(long, requires = "full")]
+        with_tools: bool,
     },
     /// May the agent say "done"? Compares the branch with its base and the topic. Exit 0 ok, 1
     /// violations, 2 usage or git error. Reads only.
@@ -337,7 +341,14 @@ fn main() -> ExitCode {
             full,
             host,
             assume_ui,
-        } => mcp(project, app_html, full.then_some(host), assume_ui),
+            with_tools,
+        } => mcp(
+            project,
+            app_html,
+            full.then_some(host),
+            assume_ui,
+            with_tools,
+        ),
         Command::Gate {
             topic,
             base,
@@ -721,6 +732,7 @@ fn mcp_app(
     html: &Path,
     full: Option<String>,
     assume_ui: bool,
+    with_tools: bool,
 ) -> ExitCode {
     if project.as_ref().is_some_and(|p| !p.is_absolute()) {
         return usage_error("app mode requires an absolute --project path");
@@ -744,8 +756,19 @@ fn mcp_app(
         }
     };
     let mut server = match opened {
-        Ok(s) if assume_ui => s.assume_ui(),
-        Ok(s) => s,
+        Ok(mut s) => {
+            if assume_ui {
+                s = s.assume_ui();
+            }
+            if with_tools {
+                let start = project
+                    .map(Path::to_path_buf)
+                    .or_else(|| std::env::current_dir().ok())
+                    .unwrap_or_else(|| PathBuf::from("."));
+                s = s.with_tools(start, |k| std::env::var(k).ok());
+            }
+            s
+        }
         Err(e) => return usage_error(&format!("mcp app: {e}")),
     };
     match server.run(std::io::stdin().lock(), std::io::stdout()) {
@@ -755,7 +778,7 @@ fn mcp_app(
 }
 
 #[cfg(not(unix))]
-fn mcp_app(_: Option<PathBuf>, _: &Path, _: Option<String>, _: bool) -> ExitCode {
+fn mcp_app(_: Option<PathBuf>, _: &Path, _: Option<String>, _: bool, _: bool) -> ExitCode {
     usage_error(
         "--app-html needs Linux or macOS: the app reads the repository through directory handles",
     )
@@ -766,9 +789,10 @@ fn mcp(
     app_html: Option<PathBuf>,
     full: Option<String>,
     assume_ui: bool,
+    with_tools: bool,
 ) -> ExitCode {
     if let Some(html) = app_html {
-        return mcp_app(project, &html, full, assume_ui);
+        return mcp_app(project, &html, full, assume_ui, with_tools);
     }
     let start = match project.map_or_else(std::env::current_dir, |p| p.canonicalize()) {
         Ok(p) => p,
