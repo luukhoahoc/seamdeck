@@ -22,7 +22,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      # nextest instead of `cargo test`: it writes the JUnit report the `insight` job records.
+      - run: cargo nextest run --profile ci
+      - uses: actions/upload-artifact@v7
+        with:
+          name: junit-rust
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: error
       - name: Check script locations (AC-X12)
         run: cargo test -p seamdeck-core --test layout
       - name: Generated schema and TS types are up to date
@@ -51,7 +60,12 @@ jobs:
       - name: No host globals in ui/ (AC-X03)
         run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm test --reporter=default --reporter=junit --outputFile.junit=../junit-ui.xml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: junit-ui
+          path: junit-ui.xml
+          if-no-files-found: error
       - run: pnpm build
       - name: Check the VS Code bridge and package the VSIX
         working-directory: .
@@ -68,6 +82,34 @@ jobs:
           npm --prefix hosts/openchamber test
           build/package-openchamber.sh "$RUNNER_TEMP/seamdeck-openchamber"
           (cd "$RUNNER_TEMP/seamdeck-openchamber" && zip -qr -X "$RUNNER_TEMP/seamdeck-openchamber.zip" . && unzip -t "$RUNNER_TEMP/seamdeck-openchamber.zip")
+
+  # Our own checks, judged by the test reports of this run instead of by whoever wrote them.
+  insight:
+    needs: [check, ui]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # `verify` and `gate` compare a check's commit with this one.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: junit-*
+          merge-multiple: true
+          path: reports
+      - run: cargo build --locked -p seamdeck
+      - name: Record the test reports on docs/insights
+        run: >
+          python3 build/ci-insight.py target/debug/seamdeck "$GITHUB_SHA"
+          "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          reports/junit.xml:. reports/junit-ui.xml:ui
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: insight-record
+          path: docs/insights/
 
   windows-x64:
     runs-on: windows-latest
