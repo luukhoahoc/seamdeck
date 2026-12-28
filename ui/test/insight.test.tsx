@@ -622,8 +622,9 @@ describe("missing project guidance", () => {
     expect(within(prompt).getByRole("link", { name: "Pick a project" }).getAttribute("href")).toBe("#/insight?pick=1");
 
     fireEvent.click(within(prompt).getByRole("button", { name: "Not now" }));
-    expect(screen.queryByRole("region", { name: "Pick a project" })).toBeNull();
     expect(localStorage.getItem("seamdeck.insight.projectPromptDismissed")).toBe("1");
+    // The banner can be on screen before it subscribes to the dismissal, so it may leave a tick later.
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Pick a project" })).toBeNull());
 
     const nav = screen.getByRole("navigation");
     expect(within(nav).getByRole("link", { name: "Pick a project" }).getAttribute("href")).toBe("#/insight?pick=1");
