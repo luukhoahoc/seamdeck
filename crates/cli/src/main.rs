@@ -13,6 +13,26 @@ use seamdeck_core::{
     schema, verify,
 };
 
+/// The std print macros panic when the reader has gone (`seamdeck gate | head -1`). These drop
+/// the text instead and let the run finish, so the exit code still answers.
+macro_rules! println {
+    ($($t:tt)*) => { emit(std::io::stdout(), format_args!("{}\n", format_args!($($t)*))) };
+}
+macro_rules! print {
+    ($($t:tt)*) => { emit(std::io::stdout(), format_args!($($t)*)) };
+}
+macro_rules! eprintln {
+    ($($t:tt)*) => { emit(std::io::stderr(), format_args!("{}\n", format_args!($($t)*))) };
+}
+
+fn emit(mut to: impl Write, text: std::fmt::Arguments) {
+    if let Err(e) = to.write_fmt(text)
+        && e.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        panic!("failed printing: {e}");
+    }
+}
+
 /// Exit codes: 0 ok (warnings allowed), 1 validation errors found, 2 usage or environment error.
 /// Warnings go to stderr and never change the exit code.
 #[derive(Parser)]

@@ -465,3 +465,31 @@ fn export_and_prompt_print_to_stdout() {
         "{out}"
     );
 }
+
+/// `seamdeck … | head -1`: the reader leaves early. No panic, and the exit code still answers.
+#[test]
+fn a_closed_pipe_keeps_the_exit_code() {
+    let closed = || {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        writer
+    };
+    // The demo has one broken file, so `validate` exits 1 and writes to stdout and stderr.
+    let o = bin()
+        .arg("validate")
+        .arg(demo())
+        .stdout(closed())
+        .output()
+        .unwrap();
+    let (_, err) = text(&o);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    let status = bin()
+        .arg("validate")
+        .arg(demo())
+        .stdout(closed())
+        .stderr(closed())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(1));
+}
