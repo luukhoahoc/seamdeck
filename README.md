@@ -28,7 +28,7 @@ Yesterday an agent checked the login rate limit. Today you changed the lockout c
 - **Keep the evidence with the code.** Insight stores the decision, the check and the commit it covered in `docs/insights/<topic>/insight.json`. A different agent can pick up the same record tomorrow.
 - **Check the branch, not the chat.** `seamdeck gate` flags open blockers, stale or failing checks and changed files no check covers. It reports what's missing without changing your files.
 
-[See it work](#see-it-work) · [Install](#install) · [VS Code](#vs-code) · [Zed](#zed) · [OpenChamber](#openchamber) · [Connect your agent](#connect-your-agent) · [Other hosts](#other-hosts) · [Develop](#develop)
+[Overview](https://github.com/LuuKhoaHoc/seamdeck/blob/main/docs/overview.md) · [See it work](#see-it-work) · [Install](#install) · [VS Code](#vs-code) · [Zed](#zed) · [OpenChamber](#openchamber) · [Connect your agent](#connect-your-agent) · [Other hosts](#other-hosts) · [Develop](#develop)
 
 ## See it work
 
@@ -224,7 +224,7 @@ npm --prefix hosts/openchamber test
 
 `cargo run -- schema` regenerates the JSON Schema and TypeScript types. `build/package-vscode.sh`, `build/package-harnesses.sh` and `build/package-openchamber.sh` take a new absolute path outside the checkout: a `.vsix` file, a directory and a directory, respectively. Build native packages on their target platform.
 
-[Host adapters](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts) · [Schema](https://github.com/LuuKhoaHoc/seamdeck/tree/main/schema) · [Specifications](https://github.com/LuuKhoaHoc/seamdeck/tree/main/docs/spec) · [Issues](https://github.com/LuuKhoaHoc/seamdeck/issues) · [Releases](https://github.com/LuuKhoaHoc/seamdeck/releases)
+[Overview](https://github.com/LuuKhoaHoc/seamdeck/blob/main/docs/overview.md) · [Contributing](https://github.com/LuuKhoaHoc/seamdeck/blob/main/CONTRIBUTING.md) · [Host adapters](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts) · [Schema](https://github.com/LuuKhoaHoc/seamdeck/tree/main/schema) · [Specifications](https://github.com/LuuKhoaHoc/seamdeck/tree/main/docs/spec) · [Issues](https://github.com/LuuKhoaHoc/seamdeck/issues) · [Releases](https://github.com/LuuKhoaHoc/seamdeck/releases)
 
 ## License
 

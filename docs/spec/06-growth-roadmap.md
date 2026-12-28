@@ -79,7 +79,7 @@ Exit code: `validate` đang dùng 0/1 (`main.rs:183-185`); gate giữ 0 = pass, 
 1. ~~**P2a–c chưa commit**~~ Đã commit 2026-12-12 theo nhóm phase (P2a–c, P2h–n), xem `docs/plan/p2.md`.
 2. **P2e omp và P2g conformance** còn mở. **P2d Hermes** chưa có trên `main`; **P2f release** đã có CLI Linux x64 trên PyPI và npm, chưa đủ 5 target (`docs/plan/p2.md`).
 3. **Chưa kiểm**: một lượt agent trong Codex gọi tool thật; `cwd` mà Codex đưa cho MCP process; live locale; `xdg-open` khi chạy service.
-4. **Sẵn sàng open source**: README đã có cách cài và chạy nhanh; spec chỉ có tiếng Việt (cần `docs/overview.md` tiếng Anh); còn thiếu `CONTRIBUTING.md`, ảnh demo và lockup trên README.
+4. **Sẵn sàng open source**: README đã có cách cài và chạy nhanh; spec tiếng Việt, người ngoài đọc `docs/overview.md` (tiếng Anh); có `CONTRIBUTING.md`; còn thiếu ảnh demo và lockup trên README.
 5. **Tên trên registry**: `seamdeck` đã phát hành `0.1.0` trên [PyPI](https://pypi.org/project/seamdeck/0.1.0/) và [npm](https://www.npmjs.com/package/seamdeck/v/0.1.0), chỉ Linux x86_64/glibc. Chưa phát hành trên crates.io và chưa có listing trên MCP Registry.
 
 ## 4. Lộ trình đề xuất
@@ -115,5 +115,5 @@ Vẫn gác (không đổi): dashboard báo cáo, chi phí token (M5), bộ nhớ
 - **Q7** `.seamdeck.toml`: chưa làm ở P2, chỉ dùng mặc định + cờ (đề xuất); hay làm ngay theo bản của Gemini?
 - **Q3** Kéo JUnit/CTRF từ P3 lên P2.5?
 - **Q1** `ci-comment`: gác (đề xuất, vì trái D14) hay làm ở P4 dạng chỉ in ra stdout?
-- **Q5** Viết `docs/overview.md` tiếng Anh ở P3, spec giữ tiếng Việt?
+- ~~**Q5**~~ Chốt 2026-12-28: có `docs/overview.md` tiếng Anh, spec giữ tiếng Việt.
 - ~~**Q4**~~ Chốt 2026-12-12: dùng logo `sd`.
