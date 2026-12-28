@@ -745,3 +745,60 @@ fn a_fresh_subagent_reviews_and_another_one_passes_the_fix() {
     let args = named("review-3", "pass", json!([]));
     refused(&mut s, builder, args, "not independent");
 }
+
+#[test]
+fn a_context_over_budget_sheds_decision_extras_and_keeps_the_goal() {
+    let (_t, root, _) = repo();
+    let mut doc = read(&root);
+    let goal = "Stop brute force on login without locking honest users out. ".repeat(3);
+    doc["brief"]["goal"] = json!(goal);
+    let mut d = doc["decisions"][0].clone();
+    d["why"] = json!("because ".repeat(40));
+    d["quote"] = json!("the user said ".repeat(40));
+    let paths = vec!["apps/a/very/long/path/of/a/module/**"; 20];
+    d["affects"] = json!([
+        {"place": "Lockout mail", "status": "todo", "paths": paths},
+        {"place": "Admin page", "status": "not_affected", "reason": "r"},
+    ]);
+    let many: Vec<Value> = (1..=12)
+        .map(|n| {
+            let mut d = d.clone();
+            d["id"] = json!(format!("D-{n:02}"));
+            let o = d.as_object_mut().unwrap();
+            o.remove("supersedes");
+            // The first one has only the person's words to show for it.
+            if n == 1 {
+                o.remove("sources");
+            }
+            d
+        })
+        .collect();
+    doc["decisions"] = json!(many);
+    fs::write(root.join(RL), serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    let (_, v, text) = call(
+        &mut server(&root),
+        "seamdeck_context",
+        json!({"topic": "RL"}),
+    );
+    assert_eq!(v["truncated"], true, "{text}");
+    assert_eq!(
+        v["brief"]["goal"],
+        json!(goal),
+        "the goal is not the thing to lose"
+    );
+    let sent = v["decisions"].as_array().unwrap();
+    assert_eq!(sent.len(), 12, "decisions are never cut");
+    for d in sent {
+        assert!(d["decision"].is_string() && d["why"].is_string() && d.get("source").is_some());
+        assert_eq!(
+            d["affects"],
+            json!([{"place": "Lockout mail", "status": "todo"}]),
+            "work left stays"
+        );
+        assert_eq!(d.get("quote").is_some(), d["id"] == "D-01", "{d}");
+    }
+    assert!(
+        !text.contains('\n'),
+        "the agent reads what was measured: {text}"
+    );
+}

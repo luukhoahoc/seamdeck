@@ -581,7 +581,7 @@ impl AppServer {
                             json!({
                                 "content": [{"type": "text", "text": match v["text"].as_str() {
                                     Some(t) if n == "seamdeck_map" => t.to_owned(),
-                                    _ => pretty(&v),
+                                    _ => body(n, &v),
                                 }}],
                                 "structuredContent": v,
                                 "isError": false,
@@ -1225,7 +1225,7 @@ impl Server {
                         // The map is text made to be read as is: JSON around it only costs tokens.
                         "content": [{"type": "text", "text": match v["text"].as_str() {
                             Some(t) if name == "seamdeck_map" => t.to_owned(),
-                            _ => pretty(&v),
+                            _ => body(name, &v),
                         }}],
                         "structuredContent": v,
                         "isError": false,
@@ -1458,6 +1458,16 @@ impl Server {
             return Err(format!("{}: not a directory", dir.display()));
         }
         Ok(context::project_root(&dir))
+    }
+}
+
+/// A tool result as the agent reads it. A context has a size budget, so it goes without
+/// indentation: the text sent is the text measured.
+fn body(tool: &str, v: &Value) -> String {
+    if tool == "seamdeck_context" {
+        v.to_string()
+    } else {
+        pretty(v)
     }
 }
 

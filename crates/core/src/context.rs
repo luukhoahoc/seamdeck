@@ -20,8 +20,12 @@ use crate::scan::{self, DEFAULT_ROOT, INSIGHT_FILE};
 use crate::validate::{self, is_timestamp_or_date};
 use crate::work::WorkError;
 
-/// About 1,500 tokens at 4 characters a token (BR-C03, placeholder until measured on real topics).
+/// About 1,500 tokens at 4 characters a token (BR-C03), counted on the compact JSON that is sent.
 pub const MAX_CONTEXT_CHARS: usize = 6_000;
+/// Goal text that stays even when the rest alone is over the budget.
+const GOAL_FLOOR: usize = 300;
+/// Lines of `flow.missing` kept in a context over budget; `seamdeck_gate` lists them all.
+const MISSING_KEPT: usize = 3;
 
 fn invalid(m: impl Into<String>) -> WorkError {
     WorkError::Invalid(m.into())
@@ -335,8 +339,10 @@ pub fn add_language_and_related(
     Ok(())
 }
 
-/// Shrink a context to [`MAX_CONTEXT_CHARS`] (BR-C03): drop the long brief lists first, then the
-/// not-verified list, then cut the goal. Decisions and open items are never cut.
+/// Shrink a context towards [`MAX_CONTEXT_CHARS`] (BR-C03): the long brief lists, the
+/// not-verified list, other topics' decisions, the flow's missing lines, the extras of each
+/// decision, then the goal. A decision's text and reason and the open items are never cut, so a
+/// topic with many of them stays over.
 fn fit(out: &mut Value) {
     let size = |v: &Value| v.to_string().len();
     if size(out) <= MAX_CONTEXT_CHARS {
@@ -366,15 +372,58 @@ fn fit(out: &mut Value) {
             _ => break,
         };
     }
+    if size(out) > MAX_CONTEXT_CHARS
+        && let Some(list) = out
+            .get_mut("flow")
+            .and_then(|f| f.get_mut("missing"))
+            .and_then(Value::as_array_mut)
+        && list.len() > MISSING_KEPT
+    {
+        let more = list.len() - MISSING_KEPT;
+        list.truncate(MISSING_KEPT);
+        out["flow"]["missing_more"] = json!(more);
+    }
+    // `file` names the record that still has them.
+    for key in ["decisions", "related_decisions"] {
+        if size(out) <= MAX_CONTEXT_CHARS {
+            return;
+        }
+        for d in out
+            .get_mut(key)
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object_mut)
+        {
+            d.remove("at_file");
+            d.remove("at");
+            // The quote is the only proof a decision without a link has.
+            if d.get("source").is_some_and(|s| !s.is_null()) {
+                d.remove("quote");
+            }
+            // Of the places a decision touches, the ones still to do are work left.
+            if let Some(Value::Array(places)) = d.remove("affects") {
+                let todo: Vec<Value> = places
+                    .iter()
+                    .filter(|a| a["status"] == "todo")
+                    .map(|a| json!({"place": a["place"], "status": "todo"}))
+                    .collect();
+                if !todo.is_empty() {
+                    d.insert("affects".into(), json!(todo));
+                }
+            }
+        }
+    }
     let over = size(out).saturating_sub(MAX_CONTEXT_CHARS);
     if over > 0
         && let Some(goal) = out["brief"]["goal"].as_str()
     {
-        let keep: String = goal
-            .chars()
-            .take(goal.chars().count().saturating_sub(over + 1))
-            .collect();
-        out["brief"]["goal"] = json!(format!("{keep}…"));
+        let length = goal.chars().count();
+        let keep = length.saturating_sub(over + 1).max(GOAL_FLOOR);
+        if keep < length {
+            let cut: String = goal.chars().take(keep).collect();
+            out["brief"]["goal"] = json!(format!("{cut}…"));
+        }
     }
 }
 
@@ -814,4 +863,25 @@ pub(crate) fn edit(
     drop(lock);
     let warnings: Vec<String> = parsed.warnings.iter().map(Diagnostic::to_string).collect();
     Ok(json!({"written": format!("{DEFAULT_ROOT}/{rel}"), "result": result, "warnings": warnings}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_context_over_budget_keeps_a_few_missing_lines_and_counts_the_rest() {
+        let lines: Vec<Value> = (0..16)
+            .map(|n| json!({"rule": "r", "message": "m".repeat(500), "ids": [n]}))
+            .collect();
+        let mut out = json!({"brief": {"goal": "g"}, "flow": {"step": "build", "missing": lines}});
+        fit(&mut out);
+        fit(&mut out);
+        assert_eq!(
+            out["flow"]["missing"].as_array().unwrap().len(),
+            MISSING_KEPT
+        );
+        assert_eq!(out["flow"]["missing_more"], 13);
+        assert_eq!(out["brief"]["goal"], "g");
+    }
 }

@@ -54,7 +54,7 @@ Tên tool dùng `_` vì một số client chỉ nhận `[a-zA-Z0-9_-]`. Ba tool,
 
 - **BR-C01** Khớp topic theo thứ tự: tham số `topic` → `ref` → issue ref suy từ tên branch (quy ước `<type>/<iid>-…` hoặc `refs` của topic chứa branch) → không khớp. Nhiều topic khớp thì trả danh sách tên, không gộp.
 - **BR-C02** Mỗi dòng trong `context` có nguồn (link hoặc `D-xx`/`OI-xx`); dòng thiếu nguồn vẫn trả nhưng gắn `source: null`, agent không được coi là đã xác minh.
-- **BR-C03** `context` giữ dưới `[PLACEHOLDER]` 1.500 token; vượt thì cắt phần Brief dài nhất và báo `truncated: true`.
+- **BR-C03** `context` nhắm dưới 6.000 byte JSON gọn (khoảng 1.500 token), gửi đúng dạng gọn đã đo. Vượt thì báo `truncated: true` và cắt lần lượt: danh sách dài trong Brief, `not_verified_list`, quyết định của topic khác, `flow.missing` (giữ 3 dòng, ghi `missing_more`), phần phụ của quyết định (`at_file`, `at`, `quote` khi đã có `source`, mọi chỗ `affects` trừ chỗ `todo`), rồi `goal` (giữ ít nhất 300 ký tự). Câu quyết định, lý do và open item không bao giờ cắt, nên topic nhiều quyết định vẫn có thể vượt.
 - **BR-C04** Hai tool `record_*` khoá thư mục topic, đọc lại, sửa, chạy validator rồi ghi atomic (file tạm + rename); sai thì không ghi gì. File ra dạng canonical (BR-Q11), field lạ được giữ nguyên.
 - **BR-C05** Không tool nào tự chạy khi người dùng chưa cài: MCP server chỉ đăng ký khi host bật seamdeck; harness vẫn hỏi quyền như mọi tool ghi file.
 
@@ -73,7 +73,7 @@ Trong khối Insight của MR drawer (đã có ở P1h): thêm một dòng **"N 
 
 1. Quy ước tên branch → issue ref cho BR-C01: chỉ `<type>/<iid>-slug`, hay đọc thêm trailer trong commit.
 2. Có cần tool thứ tư `seamdeck_record_open_item` ngay P2 không, hay agent ghi open item qua skill `insight-files` như hiện tại.
-3. Ngưỡng token của BR-C03 (đang để `[PLACEHOLDER]` 1.500), đo lại trên topic thật.
+3. BR-C03 để 1.500 token; topic nhiều quyết định vẫn vượt vì câu quyết định và lý do không bị cắt.
 
 ## 6. Ngôn ngữ theo lớp (D11, chốt 2026-12-11)
 
