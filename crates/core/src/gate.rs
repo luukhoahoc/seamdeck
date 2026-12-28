@@ -672,11 +672,14 @@ pub fn gate(project: &Path, req: &Request) -> Result<Value, WorkError> {
     // Every topic file, as `validate --against`: an id may move between topics (S7).
     let found = scan::discover_scope(Some(project))
         .map_err(|e| WorkError::Failed(format!("{DEFAULT_ROOT}: {e}")))?;
-    let removed = against::check_against(&found.files, found.root.as_deref(), &base)
+    // Against the merge base, not the base tip: what the base gained since this branch left it
+    // is not something this branch removed.
+    let since = format!("the merge base with {base}");
+    let removed = against::check_against(&found.files, found.root.as_deref(), &merge_base)
         .map_err(WorkError::Invalid)?
         .into_iter()
         .filter(crate::Diagnostic::is_error)
-        .map(|d| d.message.clone())
+        .map(|d| d.message.replace(&merge_base, &since))
         .collect();
 
     let list = |k: &str| doc[k].as_array().cloned().unwrap_or_default();

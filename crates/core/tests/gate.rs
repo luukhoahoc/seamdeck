@@ -240,6 +240,50 @@ fn removing_a_check_id_or_breaking_the_file_is_a_violation() {
 }
 
 #[test]
+fn what_the_base_added_after_the_branch_point_is_not_a_removed_check() {
+    let (_t, root) = repo();
+    // The base moves on: a new topic, and one more check in this one.
+    git(&root, &["checkout", "-q", "main"]);
+    let later = "docs/insights/later/insight.json";
+    write(
+        &root,
+        later,
+        r#"{"checks":[{"id":"CHK-LATER-01","text":"t"}]}"#,
+    );
+    let mut on_base: Value =
+        serde_json::from_str(&fs::read_to_string(root.join(FX)).unwrap()).unwrap();
+    let mut extra = on_base["checks"][3].clone();
+    extra["id"] = json!("CHK-FX-05");
+    on_base["checks"].as_array_mut().unwrap().push(extra);
+    write(&root, FX, &serde_json::to_string_pretty(&on_base).unwrap());
+    git(&root, &["add", later, FX]);
+    git(&root, &["commit", "-qm", "base moves on"]);
+    git(&root, &["checkout", "-q", "feat/7-x"]);
+
+    let v = gate::gate(&root, &req(Mode::Lite)).unwrap();
+    assert_eq!(rules(&v, "violations"), ["open.blocker OI-01"], "{v}");
+
+    // What the branch itself removes is still reported.
+    let mut doc: Value = serde_json::from_str(&fs::read_to_string(root.join(FX)).unwrap()).unwrap();
+    doc["checks"].as_array_mut().unwrap().remove(1);
+    write(&root, FX, &serde_json::to_string_pretty(&doc).unwrap());
+    let v = gate::gate(&root, &req(Mode::Lite)).unwrap();
+    let gone: Vec<&str> = v["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["rule"] == "check.removed")
+        .map(|r| r["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(gone.len(), 1, "{v}");
+    assert!(
+        gone[0].starts_with("CHK-FX-02 existed at the merge base with main"),
+        "{}",
+        gone[0]
+    );
+}
+
+#[test]
 fn files_from_the_mr_replace_the_local_diff() {
     let (_t, root) = repo();
     let mut r = req(Mode::Full);
