@@ -1,4 +1,6 @@
 <p align="center">
+
+<!-- mcp-name: io.github.luukhoahoc/seamdeck -->
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/brand/mark-dark.svg">
     <img src="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/brand/mark.svg" alt="Seamdeck logo" width="128">

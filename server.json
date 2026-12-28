@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.luukhoahoc/seamdeck",
+  "title": "Seamdeck",
+  "description": "Decisions, open items and test evidence in your repo, and a gate before the MR.",
+  "version": "0.9.0",
+  "repository": {
+    "url": "https://github.com/luukhoahoc/seamdeck",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "seamdeck",
+      "version": "0.9.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}
