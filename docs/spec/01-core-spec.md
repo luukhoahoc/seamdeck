@@ -343,7 +343,7 @@ seamdeck/
 ## 6. Acceptance criteria
 
 ### Chung
-- **AC-X01 (conformance)** Given repo fixture `fixtures/insight-demo` (3 topic, 20 case, 5 diagram, 1 JSON hỏng) và một GitLab mock, When mở Work và Insight trên từng adapter (omp, Codex, Hermes, web), Then số topic, số case theo status, số diagram, số issue theo cột **giống nhau** trên mọi adapter, và thẻ lỗi JSON xuất hiện đúng 1 lần.
+- **AC-X01 (conformance)** Given repo fixture `fixtures/insight-demo` (3 topic, 20 case, 2 diagram, 1 JSON hỏng) và một GitLab mock, When mở Work và Insight trên từng adapter (omp, Codex, Hermes, web), Then số topic, số case theo status, số diagram, số issue theo cột **giống nhau** trên mọi adapter, và thẻ lỗi JSON xuất hiện đúng 1 lần.
 - **AC-X02** Given repo mới clone sạch, không có `~/Work/omp-desktop`, When chạy lệnh build, Then build xong và test pass.
 - **AC-X03** Given `ui/` có dòng gọi `window.__cdxTabs` hoặc `window.OMP_`, When chạy lint, Then lint fail.
 - **AC-X04** Given core v2.0 và adapter khai `>=1.0 <2`, When mở panel, Then hiện "cần cập nhật adapter", không gọi lệnh nào.
