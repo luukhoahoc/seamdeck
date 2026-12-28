@@ -59,7 +59,7 @@ const anyObjectSchema = {
 async function start(): Promise<void> {
   // The view fills the host's frame, so the page does not measure its own height; it only asks an
   // inline host for a working one (`inlineHeight`).
-  const app = new McpApp({ name: "Seamdeck", version: "0.10.0" }, {}, { strict: true, autoResize: false });
+  const app = new McpApp({ name: "Seamdeck", version: "0.10.1" }, {}, { strict: true, autoResize: false });
   const listeners = new Set<() => void>();
   const look = () => {
     const ctx = app.getHostContext();
