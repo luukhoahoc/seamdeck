@@ -11,7 +11,7 @@ import { excalidrawSvg, naturalSize } from "../src/insight/Diagram";
 import { resetInsightCache } from "../src/insight/InsightPage";
 import { resetOverview } from "../src/insight/overview";
 import demo from "../../fixtures/insight-demo/docs/insights/login-rate-limit/insight.json";
-import { type ReadResult, type TopicFile, checklist, reportCsv, reportMarkdown, shown, staleAgainst } from "../src/insight/model";
+import { type Proof, type ReadResult, type TopicFile, checklist, reportCsv, reportMarkdown, shown, staleAgainst } from "../src/insight/model";
 
 // The demo fixture core reads in its own tests: one topic, checks of every status, a blocker.
 const insight = demo as unknown as Insight;
@@ -355,6 +355,27 @@ describe("Insight page", () => {
       expect(await screen.findByText("A brand new check.")).toBeTruthy();
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("says who proves each pass, and keeps the old wording when the core does not say", async () => {
+    const ids = [chk(0).id, chk(1).id, chk(2).id];
+    const proofs: Array<[Record<string, Proof> | undefined, string[]]> = [
+      [{ [ids[0]!]: "ci", [ids[1]!]: "run", [ids[2]!]: "person" }, ["CI passed", "Run passed", "Dev passed"]],
+      [{ [ids[0]!]: "claimed", [ids[1]!]: "contradicted", [ids[2]!]: "ci" }, ["Agent says pass", "A run failed", "CI passed"]],
+      [undefined, ["Agent passed", "Agent passed", "Dev passed"]],
+    ];
+    for (const [proof, labels] of proofs) {
+      const { host } = fakeCore({ read: () => ({ root: `${PROJECT}/docs/insights`, topics: [{ ...topic, proof }], errors: [] }) });
+      renderApp(host, "#/insight?topic=login-rate-limit");
+      const table = await screen.findByRole("table", { name: "Checks" });
+      labels.forEach((label, i) => {
+        const row = within(table).getByRole("row", { name: new RegExp(ids[i]!) });
+        expect(within(row).getByText(label)).toBeTruthy();
+      });
+      // A failed check is never dressed up by a receipt.
+      expect(within(within(table).getByRole("row", { name: new RegExp(chk(3).id) })).getByText("Agent failed")).toBeTruthy();
+      cleanup();
     }
   });
 

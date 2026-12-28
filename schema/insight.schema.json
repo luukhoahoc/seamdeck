@@ -165,7 +165,7 @@
       "description": "One thing that must be true, provable pass/fail. Never carries steps (BR-N10).\nThere is no QC verdict here: QC receipts are read from tracker comments (BR-Q03).",
       "properties": {
         "automated": {
-          "description": "Path of the automated test, if the check is repeatable by CI.",
+          "description": "The test behind the check, in full: a test file, suite or class. `seamdeck verify --junit`\nrecords a test report's result on the checks that name it.",
           "type": "string"
         },
         "by": {

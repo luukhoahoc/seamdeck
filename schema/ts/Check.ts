@@ -37,7 +37,8 @@ checked_at?: string, by?: Actor,
  */
 covers?: Array<string>, 
 /**
- * Path of the automated test, if the check is repeatable by CI.
+ * The test behind the check, in full: a test file, suite or class. `seamdeck verify --junit`
+ * records a test report's result on the checks that name it.
  */
 automated?: string, 
 /**

@@ -64,11 +64,25 @@ seamdeck init
 | `seamdeck export --format csv` | What can I hand to QA? |
 | `seamdeck ladder <rev>` | Which branches and release tags contain a commit. UAT stays unknown |
 | `seamdeck verify --topic T --check CHK-T-01 --source ci --run-id run-1 --covers 'src/**' --evidence URL "<cmd>"` | Run a guard, keep a receipt with check/source/run/evidence |
+| `seamdeck verify --topic T --junit report.xml --commit SHA --evidence URL` | Record a JUnit (or `--ctrf`) report on the checks whose `automated` names its tests. Runs nothing |
 | `seamdeck evidence --topic T --file receipts.jsonl` | Import offline receipts (JSONL) without running commands; duplicates are skipped |
 | `seamdeck guards --topic T` | Which guard receipts are stale |
 | `seamdeck accounts [--env uat]` | List the shared test-account pool (never prints secrets) |
 
 The gate reads recorded evidence. It does **not** run your test suite, but in `full` mode a `pass` that covers the change needs a passing receipt at its commit (`evidence.unproven`), and any failing receipt there contradicts it. `seamdeck verify` exits 1 when the guard fails. It runs the command with `sh`, so where there is none (plain Windows) import a receipt with `seamdeck evidence` instead. A receipt proves that a run was recorded, not that it was meaningful: run it in CI when that matters. Exit codes: `0` passed, `1` violations, `2` usage or Git error.
+
+### Test reports from CI
+
+Give a check the test that proves it, then let CI record the result instead of the agent:
+
+```bash
+# insight.json: {"id": "CHK-T-01", "automated": "tests/test_login.py", ...}
+seamdeck verify --topic T --junit junit.xml --commit "$CI_COMMIT_SHA" --evidence "$CI_JOB_URL"
+```
+
+`automated` must name, in full, one of: a test file (read from `--root`, the repository root by default), a suite or class of the report, a pytest module (`tests/test_login.py` for `tests.test_login`), or a Cargo integration test (`crates/x/tests/login.rs`, which nextest reports as `x::login`; `cargo test` itself writes no JUnit). Any failing test there is a `fail`, at least one passing test is a `pass`, and a check whose tests were all skipped or are not in the report keeps its verdict and is listed. A `fail` that a person recorded stays until a person changes it, a report `pass` never replaces a `fail` at the same commit, and nothing replaces a verdict from a newer commit. Exit codes: `0` all recorded results passed, `1` a check failed, `2` nothing could be recorded.
+
+A report is not signed, so it proves as much as whoever wrote it: run this in the job that ran the tests. `seamdeck gate` and the Insight page say who proves each pass: `ci` (a report), `run` (a command seamdeck ran), `person`, `claimed` (only the author's word) or `contradicted` (a recorded run failed).
 
 ## Install
 

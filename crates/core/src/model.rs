@@ -252,7 +252,8 @@ pub struct Check {
     /// Repo-relative globs this check covers. Missing or empty means unknown, not "everything".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub covers: Option<Vec<String>>,
-    /// Path of the automated test, if the check is repeatable by CI.
+    /// The test behind the check, in full: a test file, suite or class. `seamdeck verify --junit`
+    /// records a test report's result on the checks that name it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub automated: Option<String>,
     /// Set `true` instead of deleting a check; the id stays reserved (BR-Q01).

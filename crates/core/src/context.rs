@@ -629,18 +629,65 @@ fn remember_builder(doc: &mut Value, u: &CheckUpdate) -> Result<(), WorkError> {
         .find(|c| c["id"] == u.id.as_str())
         .and_then(|c| c["by"]["session"].as_str())
         .map(str::to_owned);
+    add_builders(doc, before.iter().map(String::as_str).chain([session]));
+    Ok(())
+}
+
+fn add_builders<'a>(doc: &mut Value, sessions: impl Iterator<Item = &'a str>) {
     let list = &mut doc["delivery"]["builders"];
     if !list.is_array() {
         *list = json!([]);
     }
-    for s in before.iter().map(String::as_str).chain([session]) {
+    for s in sessions {
         if let Some(l) = list.as_array_mut()
             && !l.iter().any(|x| x == s)
         {
             l.push(json!(s));
         }
     }
-    Ok(())
+}
+
+/// Before a test report overwrites a verdict: remember who gave it, so it still cannot review.
+pub(crate) fn keep_builder(doc: &mut Value, id: &str) {
+    let before = doc["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["id"] == id)
+        .and_then(|c| c["by"]["session"].as_str())
+        .map(str::to_owned);
+    if doc["delivery"].is_object()
+        && let Some(session) = before
+    {
+        add_builders(doc, [session.as_str()].into_iter());
+    }
+}
+
+/// Put a verdict on a check: `pass`/`fail` carry commit, time and author, anything else none.
+pub(crate) fn set_verdict(
+    check: &mut serde_json::Map<String, Value>,
+    status: Status,
+    evidence: &[String],
+    commit: Option<&str>,
+    checked_at: Option<&str>,
+    by: &Actor,
+) {
+    check.insert(
+        "status".into(),
+        serde_json::to_value(status).unwrap_or(Value::Null),
+    );
+    check.insert("evidence".into(), json!(evidence));
+    for k in ["commit", "checked_at", "by"] {
+        check.remove(k);
+    }
+    if matches!(status, Status::Pass | Status::Fail) {
+        check.insert("commit".into(), json!(commit));
+        check.insert(
+            "checked_at".into(),
+            json!(checked_at.map_or_else(now, str::to_owned)),
+        );
+        check.insert("by".into(), serde_json::to_value(by).unwrap_or(Value::Null));
+    }
 }
 
 /// `seamdeck.record_check`: set the verdict of one check. `pass`/`fail` need evidence (BR-N03)
@@ -684,25 +731,14 @@ pub fn record_check(project: &Path, topic: &str, u: CheckUpdate) -> Result<Value
             )));
         }
         let was = check.get("status").cloned().unwrap_or(Value::Null);
-        check.insert(
-            "status".into(),
-            serde_json::to_value(u.status).unwrap_or(Value::Null),
+        set_verdict(
+            check,
+            u.status,
+            &u.evidence,
+            u.commit.as_deref(),
+            u.checked_at.as_deref(),
+            &u.by,
         );
-        check.insert("evidence".into(), json!(u.evidence));
-        for k in ["commit", "checked_at", "by"] {
-            check.remove(k);
-        }
-        if judged {
-            check.insert("commit".into(), json!(u.commit));
-            check.insert(
-                "checked_at".into(),
-                json!(u.checked_at.clone().unwrap_or_else(now)),
-            );
-            check.insert(
-                "by".into(),
-                serde_json::to_value(&u.by).unwrap_or(Value::Null),
-            );
-        }
         Ok(json!({"id": u.id, "was": was, "status": check["status"]}))
     })
 }

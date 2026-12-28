@@ -37,6 +37,8 @@ import {
   TriangleAlert,
   BarChart3,
   Route,
+  ShieldCheck,
+  Terminal,
 } from "lucide-react";
 import {
   type CSSProperties,
@@ -80,6 +82,7 @@ import {
   BRIEF_WORDS,
   type Env,
   LAYERS,
+  type Proof,
   type ReadResult,
   type Shown,
   type StaleResult,
@@ -1203,6 +1206,7 @@ function Dossier(props: {
               <BriefCard ins={ins} />
               <ChecksTab
                 ins={ins}
+                proof={topic.proof}
                 checks={checks}
                 staleIds={staleIds}
                 head={stale?.head ?? null}
@@ -2070,6 +2074,7 @@ function MoreMenu({
 
 function ChecksTab(props: {
   ins: Insight;
+  proof?: Record<string, Proof>;
   checks: Check[];
   staleIds: Map<
     string,
@@ -2346,6 +2351,7 @@ function ChecksTab(props: {
             <CheckRow
               key={c.id}
               c={c}
+              proof={props.proof?.[c.id]}
               q={q}
               open={open.has(c.id)}
               focus={props.focus === c.id}
@@ -2374,6 +2380,8 @@ function Mark({ text, q }: { text: string; q: string }) {
   );
 }
 
+const PROOF_ICON = { ci: ShieldCheck, run: Terminal, claimed: Bot, contradicted: TriangleAlert };
+
 export function CheckRow(props: {
   c: Check;
   q?: string;
@@ -2382,6 +2390,7 @@ export function CheckRow(props: {
   onToggle: () => void;
   stale?: { stale: boolean | null; reason: string; changed: string[] };
   staleLabel?: string;
+  proof?: Proof;
   blockers?: OpenItem[];
   goOpen?: (id: string) => void;
 }) {
@@ -2391,8 +2400,12 @@ export function CheckRow(props: {
   const s = shown(c);
   const isStale = props.stale?.stale === true;
   const agent = c.by?.kind === "agent";
+  // A receipt only ever qualifies a pass; a person's pass keeps its own wording.
+  const proof = s === "pass" && props.proof !== "person" ? props.proof : undefined;
   const verdict =
-    s === "not_verified" ? null : t(`ins.by.${agent ? "agent" : "dev"}.${s}`);
+    s === "not_verified" ? null : proof ? t(`ins.proof.${proof}`) : t(`ins.by.${agent ? "agent" : "dev"}.${s}`);
+  const Who = proof ? PROOF_ICON[proof] : agent ? Bot : User;
+  const who = [proof ? t(`ins.proof.hint.${proof}`) : "", c.by ? actorName(c.by) : ""].filter(Boolean).join(" · ");
   const toggleKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -2455,14 +2468,10 @@ export function CheckRow(props: {
         <div className="sd-vd sd-c-dev" role="cell">
           {verdict ? (
             <span
-              className="sd-vd-top"
-              title={c.by ? actorName(c.by) : undefined}
+              className={proof === "contradicted" ? "sd-vd-top sd-tone-warn" : "sd-vd-top"}
+              title={who || undefined}
             >
-              {agent ? (
-                <Bot className="sd-icon sd-icon-xs sd-who" />
-              ) : (
-                <User className="sd-icon sd-icon-xs sd-who" />
-              )}
+              <Who className="sd-icon sd-icon-xs sd-who" />
               {verdict}
             </span>
           ) : (

@@ -104,7 +104,7 @@ Numbers, trends and quick pictures live in `charts/`, not only in prose:
 2. **Edit, do not rewrite.** Open the existing file, change what the work changed, keep every
    other check as it is. New checks get the next free number.
 3. **One check = one thing provable pass/fail**, usually one per acceptance criterion. No steps,
-   no preconditions, no test-case scripts (screen behaviour belongs in `flows`). Repeatable checks point at the automated test in `automated`.
+   no preconditions, no test-case scripts (screen behaviour belongs in `flows`). Repeatable checks point at the automated test in `automated`: its file, suite or class in full, so `seamdeck verify --junit` can record it.
 4. **`status`** is `not_verified` (default), `pass` or `fail`. `pass`/`fail` require all of:
    at least one `evidence` URL (http/https), `checked_at` (RFC 3339 date-time or `YYYY-MM-DD`), `by.kind` (`agent` or `human`).
    A result inferred only from reading code is not `pass`.

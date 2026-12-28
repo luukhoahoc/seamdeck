@@ -216,11 +216,6 @@ fn shell_word(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// A short commit id and the full one name the same commit.
-fn same_commit(a: &str, b: &str) -> bool {
-    !a.is_empty() && !b.is_empty() && (a.starts_with(b) || b.starts_with(a))
-}
-
 /// Rules that read only evidence receipts. A receipt can contradict a pass (same commit, any
 /// failing exit) or show a pass with no evidence URL, and a pass that covers the diff needs
 /// one at all. None of them overrides the check's own status.
@@ -246,7 +241,7 @@ fn receipt_rules(
             .receipts
             .iter()
             .map(|r| &r.receipt)
-            .filter(|r| s(r, "check") == id && same_commit(s(r, "commit"), commit))
+            .filter(|r| s(r, "check") == id && verify::same_commit(s(r, "commit"), commit))
             .collect();
         let exited = |n: i64| here.iter().find(|r| r["exit"].as_i64() == Some(n));
         // 2 is `blocked`; a test runner fails with whatever it likes (cargo: 101).
@@ -329,6 +324,17 @@ fn receipt_rules(
         }
     }
     rerun
+}
+
+/// How many passes each kind of proof stands behind (see [`verify::proof`]).
+fn proof_counts(f: &Facts) -> Value {
+    let receipts: Vec<Value> = f.receipts.iter().map(|r| r.receipt.clone()).collect();
+    let proofs = verify::proofs(&Value::Array(f.checks.clone()), &receipts);
+    let count = |kind: &str| proofs.values().filter(|p| *p == kind).count();
+    json!({
+        "ci": count("ci"), "run": count("run"), "person": count("person"),
+        "claimed": count("claimed"), "contradicted": count("contradicted"),
+    })
 }
 
 pub fn evaluate(f: &Facts, mode: Mode) -> Value {
@@ -512,6 +518,7 @@ pub fn evaluate(f: &Facts, mode: Mode) -> Value {
             "pass": count("pass"), "fail": count("fail"), "not_verified": count("not_verified"),
             "touched": touched.iter().map(|c| s(c, "id")).collect::<Vec<_>>(),
             "stale": stale_ids,
+            "proof": proof_counts(f),
         },
         "rerun": rerun,
         "evidence": { "receipts": f.receipts.len() },

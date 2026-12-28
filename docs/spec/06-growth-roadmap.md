@@ -98,7 +98,7 @@ Exit code: `validate` đang dùng 0/1 (`main.rs:183-185`); gate giữ 0 = pass, 
 | P2 | P2d, P2e | Như `p2.md` | AC-X12, AC-X01 |
 | P2 | P2f + **setup** | Release 5 target; `seamdeck setup [--dry-run]` (D15: tên `init` đã dùng cho P2l) dò claude/codex/omp/hermes (và cursor/windsurf nếu có config MCP), in ra việc sẽ làm, hỏi rồi mới ghi; chạy lại không đổi gì; cài kèm skill pack | Máy sạch: cài → `setup` → agent gọi được `seamdeck_context` trong ≤ 60 s |
 | P2 | P2g + **GitHub** | Conformance thêm GitHub mock | Cùng số liệu GitLab/GitHub trên web/Codex/Hermes/omp |
-| P2.5 | **verify** | `seamdeck verify --junit FILE \| --ctrf FILE --commit SHA --evidence URL` → cập nhật check có `automated` khớp; gate `full` dùng kết quả này | Fixture JUnit 3 case (pass/fail/skip) → 2 check đổi, `skip` giữ nguyên; thiếu `--evidence` thì từ chối (BR-N03) |
+| P2.5 | **verify** ✅ | `seamdeck verify --junit FILE \| --ctrf FILE --commit SHA --evidence URL` → cập nhật check có `automated` khớp; gate `full` dùng kết quả này | Fixture JUnit 3 case (pass/fail/skip) → 2 check đổi, `skip` giữ nguyên; thiếu `--evidence` thì từ chối (BR-N03) |
 | P3 | **new**, **issue draft/link**, **post-merge**, OSS | `seamdeck new <issue-url>`; draft issue từ OI/check + `link` ghi ref; `gate --post-merge` (§2.4); skill `unslop-diff`/`unslop-mr`; `docs/overview.md` tiếng Anh, CONTRIBUTING, demo | Topic sinh ra qua được `seamdeck validate`; draft không bao giờ tự tạo issue khi `work.write` tắt |
 | P4 | Host mới | MCP App, webview VS Code/Cursor, Antigravity; `ci-comment` nếu Q1 = làm | AC host như `01` §7 |
 

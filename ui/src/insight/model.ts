@@ -42,9 +42,13 @@ export function refKey(r: string): string {
     : `${isMr ? "mr" : "issue"}${marker}${num}`;
 }
 
+/** Who stands behind a `pass`, as core reads the topic's receipts. */
+export type Proof = "ci" | "run" | "person" | "claimed" | "contradicted";
 export interface TopicFile {
   file: string;
   dir: string;
+  /** By check id; absent from an older core. */
+  proof?: Record<string, Proof>;
   insight: Insight;
   warnings: Diag[];
   diagrams: string[];

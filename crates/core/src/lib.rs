@@ -22,6 +22,7 @@ pub mod model;
 pub mod notify;
 pub mod projects;
 pub mod prompt;
+pub mod report;
 pub mod rpc;
 pub mod scan;
 pub mod schema;

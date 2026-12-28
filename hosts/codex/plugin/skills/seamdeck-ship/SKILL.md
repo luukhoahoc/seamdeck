@@ -63,7 +63,8 @@ A topic without `delivery` has no flow: `flow` is null, and the steps below are 
    `seamdeck_context` (topic, ref, or nothing to match the current branch). Read the
    brief, decisions in force, open items and checks before you touch code. `topic: null` means
    no topic: for Standard or Full, create one from the issue (skill `insight-files`), one check per
-   acceptance criterion, with `covers`, then `seamdeck validate`.
+   acceptance criterion, with `covers` (and `automated` when a test proves it: the test file,
+   suite or class in full), then `seamdeck validate`.
 2. **Ask, do not guess.** Anything only a person can settle: `seamdeck_record_open_item`
    (`action: add`, `kind` question/assumption/blocker/risk, `owner`, `blocks` the checks it
    stops). Then ask. When the answer comes: `action: resolve` with the resolution; if it is a
@@ -76,6 +77,8 @@ A topic without `delivery` has no flow: `flow` is null, and the steps below are 
    keeps a receipt for that commit and exits 1 when the test fails, and record `pass`/`fail` with
    `seamdeck_record_check` (an http(s) evidence link and `git rev-parse HEAD`). A check done by
    hand takes a line imported with `seamdeck evidence --topic T --file F` (`seamdeck.evidence/1`).
+   Where CI writes a JUnit or CTRF report, it records those checks itself and runs no command:
+   `seamdeck verify --topic T --junit FILE --commit SHA --evidence URL`.
    Reading code is not a pass. QC checks (`layer: qc`) are QC's; leave them.
 5. **Gate.** `seamdeck_gate` (or `seamdeck gate`; exit 0 ok, 1 violations, 2 usage). Every
    violation carries a `fix`; do it and run the gate again until `ok` is true. Do not say you are

@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::model::{Insight, Status};
 use crate::scan::{self, DEFAULT_ROOT, INSIGHT_FILE};
+use crate::verify;
 use crate::work::WorkError;
 
 /// At most this many diagrams per topic are listed (BR-I03).
@@ -194,6 +195,10 @@ pub fn fingerprint(project: &Path) -> String {
             if let Ok(fm) = fs::symlink_metadata(p.join(INSIGHT_FILE)) {
                 hash_meta(&mut h, INSIGHT_FILE, &fm);
             }
+            // Receipts change what `read` says about who proves a pass.
+            if let Ok(gm) = fs::symlink_metadata(p.join("guard.json")) {
+                hash_meta(&mut h, "guard.json", &gm);
+            }
             hash_dir_entries(&mut h, &p.join("diagrams"), "diagrams");
             hash_dir_entries(&mut h, &p.join("charts"), "charts");
         }
@@ -278,7 +283,12 @@ pub fn read(project: &Path) -> Result<Value, WorkError> {
             .collect();
         let (diagrams, more) = list_diagrams(file.parent().unwrap_or(project));
         let (charts, more_charts) = list_charts(file.parent().unwrap_or(project));
+        let value = serde_json::to_value(doc).unwrap_or_default();
+        // An unreadable guard.json proves nothing; `gate` reports it.
+        let receipts = verify::receipts(project, value["topic"].as_str().unwrap_or_default())
+            .unwrap_or_default();
         topics.push(json!({
+            "proof": verify::proofs(&value["checks"], &receipts),
             "file": rel(project, file),
             "dir": rel(project, file.parent().unwrap_or(project)),
             "insight": doc,

@@ -31,7 +31,7 @@ pub struct Request {
     pub evidence: Vec<String>,
 }
 
-fn git(repo: &Path, args: &[&str]) -> Result<String, WorkError> {
+pub(crate) fn git(repo: &Path, args: &[&str]) -> Result<String, WorkError> {
     let out = Command::new("git")
         .current_dir(repo)
         .args(args)
@@ -45,7 +45,7 @@ fn git(repo: &Path, args: &[&str]) -> Result<String, WorkError> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-fn is_sha(s: &str) -> bool {
+pub(crate) fn is_sha(s: &str) -> bool {
     (7..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -453,6 +453,22 @@ pub fn import(repo: &Path, topic: &str, path: &Path) -> Result<Value, WorkError>
     }
 
     let topic = &topic_id(repo, topic)?;
+    let (added, duplicates) = append(repo, topic, incoming)?;
+    Ok(json!({
+        "topic": topic,
+        "added": added,
+        "duplicates": duplicates,
+        "path": guard_path(repo, topic)?.display().to_string(),
+    }))
+}
+
+/// Add receipts to the topic's `guard.json`, skipping the ones already on file. Returns how
+/// many were added and the ids of the duplicates.
+pub(crate) fn append(
+    repo: &Path,
+    topic: &str,
+    incoming: Vec<Value>,
+) -> Result<(usize, Vec<Value>), WorkError> {
     let path = guard_path(repo, topic)?;
     let mut entries = read_entries(&path)?;
     let mut added = 0;
@@ -464,23 +480,73 @@ pub fn import(repo: &Path, topic: &str, path: &Path) -> Result<Value, WorkError>
                 .push(json!({"id": old["id"], "check": rec["check"], "commit": rec["commit"]}));
             continue;
         }
-        let id = next_id(&entries);
-        rec["id"] = json!(id);
-        entries.push(rec.clone());
+        rec["id"] = json!(next_id(&entries));
+        entries.push(rec);
         added += 1;
     }
     if added > 0 {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| WorkError::Failed(e.to_string()))?;
+            fs::create_dir_all(parent).map_err(|e| WorkError::Failed(e.to_string()))?;
         }
         write_entries(&path, &entries)?;
     }
-    Ok(json!({
-        "topic": topic,
-        "added": added,
-        "duplicates": duplicates,
-        "path": path.display().to_string(),
-    }))
+    Ok((added, duplicates))
+}
+
+/// The id of a report's receipt: the same report recorded twice is one run.
+pub(crate) fn report_run_id(commit: &str, check: &str, evidence: &[String]) -> String {
+    let raw = format!("{commit}\u{1f}{check}\u{1f}{}", evidence.join("\u{1f}"));
+    format!("report-{:016x}", short_hash(&raw))
+}
+
+/// A short commit id and the full one name the same commit.
+pub(crate) fn same_commit(a: &str, b: &str) -> bool {
+    !a.is_empty() && !b.is_empty() && (a.starts_with(b) || b.starts_with(a))
+}
+
+/// [`proof`] of every live `pass` check, by check id.
+pub(crate) fn proofs(checks: &Value, receipts: &[Value]) -> serde_json::Map<String, Value> {
+    checks
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["status"] == "pass" && c["retired"] != true)
+        .filter_map(|c| Some((c["id"].as_str()?.to_owned(), json!(proof(c, receipts)))))
+        .collect()
+}
+
+/// Who stands behind a `pass`, from the receipts at its commit: `ci` (a report), `run` (a
+/// recorded run), `person`, `claimed` (only the author's word) or `contradicted` (a run of
+/// that commit failed). Every receipt is self-asserted, `ci` included.
+pub fn proof<'a>(check: &Value, receipts: impl IntoIterator<Item = &'a Value>) -> &'static str {
+    let here: Vec<&Value> = receipts
+        .into_iter()
+        .filter(|r| {
+            r["check"] == check["id"]
+                && same_commit(
+                    r["commit"].as_str().unwrap_or(""),
+                    check["commit"].as_str().unwrap_or(""),
+                )
+        })
+        .collect();
+    let exit = |r: &&Value| r["exit"].as_i64();
+    if here.iter().any(|r| !matches!(exit(r), Some(0 | 2))) {
+        return "contradicted";
+    }
+    // Exit 2 is `blocked`: it leaves the passing runs unproven.
+    if !here.iter().any(|r| exit(r) == Some(2)) {
+        if here.iter().any(|r| r["source"] == "ci") {
+            return "ci";
+        }
+        if !here.is_empty() {
+            return "run";
+        }
+    }
+    if check["by"]["kind"] == "human" {
+        "person"
+    } else {
+        "claimed"
+    }
 }
 
 /// All receipts for a topic, in file order. Read-only; the caller decides what is fresh.

@@ -61,7 +61,7 @@ flowchart LR
 | Test basis có ID truy vết | Không có ID chung giữa AC và case của QC | `CHK-ID` ổn định, mỗi AC ít nhất 1 check |
 | Kiểm độc lập (ISTQB §1.5.3, independence of testing) | Không tách "dev tự kiểm" với "QC xác nhận" | **2 verdict riêng**: `self` (dev/agent) và `qc`, không cái nào ghi đè cái nào |
 | Báo cáo kết quả về chỗ chung | Rải rác: chat, comment tự do | Comment GitLab theo cú pháp cố định |
-| Test tự động báo vào MR | CI của app repo chưa khai `artifacts:reports:junit` (đã grep `.gitlab-ci.yml`) | Phase 3: JUnit/CTRF, map vào check có `automated` |
+| Test tự động báo vào MR | CI của app repo chưa khai `artifacts:reports:junit` (đã grep `.gitlab-ci.yml`) | `seamdeck verify --junit/--ctrf` map vào check có `automated` (`01` §5.3); app repo còn phải xuất report trong CI |
 
 ## 4. Model
 

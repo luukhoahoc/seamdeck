@@ -9,8 +9,8 @@ use seamdeck_core::context::{self, Selector};
 use seamdeck_core::model::{Actor, ActorKind, ApprovalVia};
 use seamdeck_core::work::config;
 use seamdeck_core::{
-    accounts, against, codemap, export, flow, gate, ladder, language, prompt, rpc, scan, schema,
-    verify,
+    accounts, against, codemap, export, flow, gate, ladder, language, prompt, report, rpc, scan,
+    schema, verify,
 };
 
 /// Exit codes: 0 ok (warnings allowed), 1 validation errors found, 2 usage or environment error.
@@ -208,10 +208,11 @@ enum Command {
         #[arg(long, default_value = ".")]
         repo: PathBuf,
     },
-    /// Run one guard and keep a receipt for the commit it ran on.
+    /// Run one guard, or record a test report, and keep a receipt for the commit.
     Verify {
         /// Shell command to run.
-        run: String,
+        #[arg(required_unless_present_any = ["junit", "ctrf"])]
+        run: Option<String>,
         /// Topic id (its folder under docs/insights/).
         #[arg(long)]
         topic: String,
@@ -230,9 +231,23 @@ enum Command {
         /// Stable run id (default: hash of command/scope/check/commit).
         #[arg(long)]
         run_id: Option<String>,
-        /// Evidence URL(s), comma-separated. Missing is allowed; gate flags it.
+        /// Evidence URL(s), comma-separated. Missing is allowed for a command; gate flags it.
         #[arg(long, value_delimiter = ',')]
         evidence: Vec<String>,
+        /// JUnit XML report(s): record what they say about checks with `automated`.
+        #[arg(long, value_name = "FILE", num_args = 1.., requires_all = ["commit", "evidence"],
+              conflicts_with_all = ["run", "covers", "mode", "check", "source", "run_id"])]
+        junit: Vec<PathBuf>,
+        /// CTRF JSON report(s), like --junit.
+        #[arg(long, value_name = "FILE", num_args = 1.., requires_all = ["commit", "evidence"],
+              conflicts_with_all = ["run", "covers", "mode", "check", "source", "run_id"])]
+        ctrf: Vec<PathBuf>,
+        /// Commit the report's tests ran on.
+        #[arg(long, value_name = "SHA", conflicts_with = "run")]
+        commit: Option<String>,
+        /// Folder the report's file paths start from (default: the repository root).
+        #[arg(long, value_name = "DIR", conflicts_with = "run")]
+        root: Option<PathBuf>,
     },
     /// List a topic's guard receipts and whether each is stale.
     Guards {
@@ -392,10 +407,32 @@ fn main() -> ExitCode {
             source,
             run_id,
             evidence,
+            junit,
+            ctrf,
+            commit,
+            root,
         } => {
             let repo = match here() {
                 Ok(p) => p,
                 Err(c) => return c,
+            };
+            let Some(run) = run else {
+                let reports = junit
+                    .into_iter()
+                    .map(|p| (report::Format::Junit, p))
+                    .chain(ctrf.into_iter().map(|p| (report::Format::Ctrf, p)))
+                    .collect();
+                let root = root.and_then(|r| std::path::absolute(r).ok());
+                return record_report(
+                    &repo,
+                    &report::Request {
+                        topic,
+                        reports,
+                        commit: commit.unwrap_or_default(),
+                        evidence,
+                        root,
+                    },
+                );
             };
             match verify::record(
                 &repo,
@@ -471,6 +508,20 @@ fn here() -> Result<PathBuf, ExitCode> {
     std::env::current_dir()
         .map(|d| context::project_root(&d))
         .map_err(|e| usage_error(&format!("current directory: {e}")))
+}
+
+fn record_report(repo: &std::path::Path, req: &report::Request) -> ExitCode {
+    match report::apply(repo, req) {
+        Ok(v) => {
+            println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            if v["ok"] == true {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Err(e) => usage_error(&format!("verify: {}", e.message())),
+    }
 }
 
 fn run_gate(
@@ -592,6 +643,13 @@ fn print_gate(r: &serde_json::Value) {
             }
             println!("    fix: {}", v["fix"].as_str().unwrap_or(""));
         }
+    }
+    let proof = &r["checks"]["proof"];
+    if proof.is_object() {
+        println!(
+            "pass proven by: ci {}, run {}, person {}, claimed {}, contradicted {}",
+            proof["ci"], proof["run"], proof["person"], proof["claimed"], proof["contradicted"]
+        );
     }
     for r in list("rerun") {
         println!(

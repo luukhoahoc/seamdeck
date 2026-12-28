@@ -162,6 +162,7 @@ export function InsightForRef(props: {
             <CheckRow
               key={c.id}
               c={c}
+              proof={topic.proof?.[c.id]}
               open={open.has(c.id)}
               staleLabel={t("ins.recheck")}
               stale={old(c) ? { stale: true, reason: t("ins.olderCommit", { sha: shortSha(c.commit) }), changed: [] } : undefined}
