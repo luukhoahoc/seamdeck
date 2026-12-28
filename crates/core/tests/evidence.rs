@@ -577,3 +577,14 @@ fn the_topic_folder_name_reaches_the_receipts_the_gate_reads() {
     let listed = verify::list(&root, "T").unwrap();
     assert_eq!(listed, verify::list(&root, "FX").unwrap());
 }
+
+#[test]
+fn verify_names_the_file_whose_topic_id_is_unusable() {
+    let (_t, root) = repo();
+    let file = root.join("docs/insights/T/insight.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, r#"{"topic": "../outside"}"#).unwrap();
+    let err = verify::list(&root, "T").unwrap_err();
+    let said = err.message();
+    assert!(said.contains("docs/insights/T/insight.json"), "{said}");
+}

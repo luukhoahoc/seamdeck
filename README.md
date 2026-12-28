@@ -68,7 +68,7 @@ seamdeck init
 | `seamdeck guards --topic T` | Which guard receipts are stale |
 | `seamdeck accounts [--env uat]` | List the shared test-account pool (never prints secrets) |
 
-The gate reads recorded evidence. It does **not** run your test suite, but in `full` mode a `pass` that covers the change needs a passing receipt at its commit (`evidence.unproven`), and any failing receipt there contradicts it. `seamdeck verify` exits 1 when the guard fails. A receipt proves that a run was recorded, not that it was meaningful: run it in CI when that matters. Exit codes: `0` passed, `1` violations, `2` usage or Git error.
+The gate reads recorded evidence. It does **not** run your test suite, but in `full` mode a `pass` that covers the change needs a passing receipt at its commit (`evidence.unproven`), and any failing receipt there contradicts it. `seamdeck verify` exits 1 when the guard fails. It runs the command with `sh`, so where there is none (plain Windows) import a receipt with `seamdeck evidence` instead. A receipt proves that a run was recorded, not that it was meaningful: run it in CI when that matters. Exit codes: `0` passed, `1` violations, `2` usage or Git error.
 
 ## Install
 

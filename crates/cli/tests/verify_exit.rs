@@ -43,10 +43,12 @@ fn verify_exits_with_the_verdict_and_the_rerun_command_runs() {
     fs::write(root.join("src/a.rs"), "b\n").unwrap();
     git(root, &["commit", "-qam", "work"]);
     let head = git(root, &["rev-parse", "HEAD"]);
+    // Globs are free text: braces hold a comma, and a quote or `$(..)` must stay inert.
+    let covers = json!(["src/**/*.{rs,ts}", "it's $(touch PWNED)/**"]);
     let topic = json!({"version": 1, "topic": "FX", "refs": ["app#1"], "brief": {"goal": "g"},
         "checks": [{"id": "CHK-FX-01", "text": "t", "layer": "be", "how": "unit test",
             "status": "pass", "evidence": ["https://ci.example.com/1"], "commit": head,
-            "checked_at": "2026-12-28", "by": {"kind": "agent"}, "covers": ["src/**"]}],
+            "checked_at": "2026-12-28", "by": {"kind": "agent"}, "covers": covers}],
         "open_items": [], "decisions": []});
     fs::create_dir_all(root.join("docs/insights/FX")).unwrap();
     fs::write(
@@ -84,6 +86,10 @@ fn verify_exits_with_the_verdict_and_the_rerun_command_runs() {
     );
     let (code, v) = gate();
     assert_eq!(code, 0, "{v}");
+    let guard = fs::read_to_string(root.join("docs/insights/FX/guard.json")).unwrap();
+    let kept: Value = serde_json::from_str(&guard).unwrap();
+    assert_eq!(kept[0]["covers"], covers);
+    assert!(!root.join("PWNED").exists());
 
     let args = [
         "verify",

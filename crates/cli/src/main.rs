@@ -216,7 +216,7 @@ enum Command {
         #[arg(long)]
         topic: String,
         /// Comma-separated globs the guard covers (default: *).
-        #[arg(long, value_delimiter = ',', default_value = "*")]
+        #[arg(long, default_value = "*")]
         covers: Vec<String>,
         /// lite or full (recorded for display; it does not decide the verdict).
         #[arg(long, default_value = "lite")]
@@ -402,7 +402,7 @@ fn main() -> ExitCode {
                 &verify::Request {
                     topic,
                     run,
-                    covers,
+                    covers: covers.iter().flat_map(|c| verify::split_globs(c)).collect(),
                     mode,
                     check,
                     source,

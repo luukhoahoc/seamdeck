@@ -211,6 +211,11 @@ pub(crate) fn branch_changes(project: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// One shell word, whatever the text holds.
+fn shell_word(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
 /// A short commit id and the full one name the same commit.
 fn same_commit(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && (a.starts_with(b) || b.starts_with(a))
@@ -307,9 +312,13 @@ fn receipt_rules(
             "rule": name,
             "reason": message,
             "command": format!(
-                "seamdeck verify --topic {} --check {id} --covers '{}' --evidence '<URL>' \"<command>\"",
+                "seamdeck verify --topic {} --check {id} --covers {} --evidence '<URL>' \"<command>\"",
                 f.topic,
-                if covers.is_empty() { "<globs>".into() } else { covers.join(",") },
+                shell_word(&if covers.is_empty() {
+                    "<globs>".into()
+                } else {
+                    covers.join(",")
+                }),
             ),
         }));
         let r = rule(name, message, fix.into(), &[id]);

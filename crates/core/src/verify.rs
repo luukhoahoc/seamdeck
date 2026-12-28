@@ -184,7 +184,36 @@ fn topic_id(repo: &Path, topic: &str) -> Result<String, WorkError> {
         .flatten()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|doc| doc["topic"].as_str().map(str::to_owned));
-    Ok(id.unwrap_or_else(|| topic.to_owned()))
+    let Some(id) = id else {
+        return Ok(topic.to_owned());
+    };
+    guard_path(repo, &id).map_err(|e| {
+        WorkError::Invalid(format!(
+            "docs/insights/{topic}/insight.json: topic `{id}`: {}",
+            e.message()
+        ))
+    })?;
+    Ok(id)
+}
+
+/// `a,b` is two globs; the comma in `*.{ts,tsx}` belongs to its glob.
+pub fn split_globs(list: &str) -> Vec<String> {
+    let (mut globs, mut glob, mut depth) = (Vec::new(), String::new(), 0usize);
+    for c in list.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                globs.push(std::mem::take(&mut glob));
+                continue;
+            }
+            _ => {}
+        }
+        glob.push(c);
+    }
+    globs.push(glob);
+    globs.retain(|g| !g.is_empty());
+    globs
 }
 
 fn read_entries(path: &Path) -> Result<Vec<Value>, WorkError> {
