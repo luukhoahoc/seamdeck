@@ -173,6 +173,16 @@ fn guard_path(repo: &Path, topic: &str) -> Result<PathBuf, WorkError> {
     Ok(path)
 }
 
+/// One past the highest id on file, so ids stay unique even where older files skipped numbers.
+fn next_id(entries: &[Value]) -> String {
+    let last = entries
+        .iter()
+        .filter_map(|e| e["id"].as_str()?.strip_prefix("VRF-")?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("VRF-{}", last + 1)
+}
+
 /// `--topic` takes the topic id or its folder name. Receipts live under the id, which is where
 /// the gate reads them, so a folder name is looked up in its `insight.json` first.
 fn topic_id(repo: &Path, topic: &str) -> Result<String, WorkError> {
@@ -318,7 +328,7 @@ pub fn record(repo: &Path, req: &Request) -> Result<Value, WorkError> {
             "path": path.display().to_string(),
         }));
     }
-    let id = format!("VRF-{}", entries.len() + 1);
+    let id = next_id(&entries);
     let mut receipt = receipt;
     receipt["id"] = json!(id);
     entries.push(receipt.clone());
@@ -454,7 +464,7 @@ pub fn import(repo: &Path, topic: &str, path: &Path) -> Result<Value, WorkError>
                 .push(json!({"id": old["id"], "check": rec["check"], "commit": rec["commit"]}));
             continue;
         }
-        let id = format!("VRF-{}", entries.len() + 1 + added);
+        let id = next_id(&entries);
         rec["id"] = json!(id);
         entries.push(rec.clone());
         added += 1;

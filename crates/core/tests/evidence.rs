@@ -588,3 +588,33 @@ fn verify_names_the_file_whose_topic_id_is_unusable() {
     let said = err.message();
     assert!(said.contains("docs/insights/T/insight.json"), "{said}");
 }
+
+#[test]
+fn receipt_ids_stay_unique_across_import_and_verify() {
+    let (_t, root) = repo();
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let line = |run: &str| receipt_line("CHK-FX-01", &head, "pass", &["src/**"], &[], run);
+    import_text(&root, &[line("a"), line("b"), line("c")].join("\n")).unwrap();
+    for run in ["true", "true && true"] {
+        verify::record(
+            &root,
+            &verify::Request {
+                topic: "FX".into(),
+                run: run.into(),
+                covers: vec!["src/**".into()],
+                mode: "lite".into(),
+                check: Some("CHK-FX-01".into()),
+                source: "cli".into(),
+                run_id: String::new(),
+                evidence: Vec::new(),
+            },
+        )
+        .unwrap();
+    }
+    let ids: Vec<String> = verify::receipts(&root, "FX")
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids, ["VRF-1", "VRF-2", "VRF-3", "VRF-4", "VRF-5"]);
+}
