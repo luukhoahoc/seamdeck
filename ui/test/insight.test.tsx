@@ -376,6 +376,7 @@ describe("Insight page", () => {
       // A failed check is never dressed up by a receipt.
       expect(within(within(table).getByRole("row", { name: new RegExp(chk(3).id) })).getByText("Agent failed")).toBeTruthy();
       cleanup();
+      resetInsightCache(); // or the next round can first paint this round's proofs
     }
   });
 
