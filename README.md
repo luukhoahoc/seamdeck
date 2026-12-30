@@ -1,17 +1,15 @@
 <p align="center">
 
 <!-- mcp-name: io.github.luukhoahoc/seamdeck -->
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/brand/mark-dark.svg">
-    <img src="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/brand/mark.svg" alt="Seamdeck logo" width="128">
-  </picture>
+  <img src="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/brand/icon.svg" alt="Seamdeck logo" width="128">
 </p>
 
 <h1 align="center">seamdeck</h1>
 
 <p align="center">
-  <b>See what changed, why it changed and which checks still stand between your branch and “done”.</b><br>
-  A Rust CLI, an MCP server and a shared view of your work in VS Code, OpenChamber, your agent app or a browser.
+  <b>Your agent says it's done. Ask the branch.</b><br>
+  Seamdeck ties each check to the commit it covered, so yesterday's green test can't vouch for today's code.<br>
+  <sub>A Rust CLI and MCP server, with a view in VS Code, OpenChamber, your agent app or a browser.</sub>
 </p>
 
 <p align="center">
@@ -22,11 +20,25 @@
   <a href="https://github.com/LuuKhoaHoc/seamdeck/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-Yesterday an agent checked the login rate limit. Today you changed the lockout code. The chat still says the test passed. Does that result cover the code you're about to merge?
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/images/topic-dark.webp">
+  <img src="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/images/topic-light.webp" alt="A Seamdeck topic with sample data: two checks pass, one fails, one is not verified, and a check that CI passed is marked as needing a recheck">
+</picture>
+</p>
+
+CI passed the lockout test. Then someone changed the lockout from 15 minutes to 60. The chat still says the test passed, and the branch knows better:
+
+```text
+$ seamdeck gate --topic RL --base main
+✗ [check.stale] CHK-RL-01 needs a new look: 1 covered file(s) changed since 51e8c85
+    fix: check it again at HEAD and record the verdict with its commit
+not ok: 1 violation(s), 0 warning(s)
+```
 
 - **Start with the issue.** See tickets, pull requests and pipelines together in Work. Connect GitLab, GitHub or Linear. Tracker writes are off by default.
 - **Keep the evidence with the code.** Insight stores the decision, the check and the commit it covered in `docs/insights/<topic>/insight.json`. A different agent can pick up the same record tomorrow.
-- **Check the branch, not the chat.** `seamdeck gate` flags open blockers, stale or failing checks and changed files no check covers. It reports what's missing without changing your files.
+- **Gate the merge.** `seamdeck gate` flags open blockers, stale or failing checks and changed files no check covers. It reports what's missing without changing your files.
 
 [Overview](https://github.com/LuuKhoaHoc/seamdeck/blob/main/docs/overview.md) · [See it work](#see-it-work) · [Install](#install) · [VS Code](#vs-code) · [Zed](#zed) · [OpenChamber](#openchamber) · [Connect your agent](#connect-your-agent) · [Other hosts](#other-hosts) · [Develop](#develop)
 
