@@ -45,7 +45,8 @@ fn help_lists_compound_navigation_and_the_old_ledger_commands_are_gone() {
 #[test]
 fn source_navigation_candidate_and_refresh_on_drift() {
     let fixture = tempfile::tempdir().unwrap();
-    let root = fixture.path();
+    // macOS keeps temp dirs behind a symlink.
+    let root = &fixture.path().canonicalize().unwrap();
     assert!(
         Command::new("git")
             .current_dir(root)
