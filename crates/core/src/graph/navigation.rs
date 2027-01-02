@@ -8,7 +8,6 @@ use super::{Graph, MAX_ANSWER, MAX_UNIT_FILES};
 
 const NEIGHBORS: usize = 10;
 const MAX_SEEDS: usize = 8;
-const MAX_VISITS: usize = 500;
 const MAX_STEPS: usize = 7;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -325,20 +324,21 @@ impl<'a> Index<'a> {
         )
     }
 
-    fn route(&self, from: &'a str, to: &'a str) -> Result<Option<(usize, Vec<Step<'a>>)>, String> {
+    fn route(&self, from: &'a str, to: &'a str) -> Option<(usize, Vec<Step<'a>>)> {
         let mut q = BinaryHeap::from([Reverse((0, 0, from))]);
         let mut best = BTreeMap::from([((from, 0), 0)]);
         let mut previous = BTreeMap::new();
-        let mut visits = 0;
+        // Files come off the queue cheapest first, so a later visit helps only with fewer hops.
+        let mut fewest = BTreeMap::new();
         while let Some(Reverse((cost, hops, file))) = q.pop() {
             let key = (file, hops);
             if best.get(&key) != Some(&cost) {
                 continue;
             }
-            visits += 1;
-            if visits > MAX_VISITS {
-                return Err("route search limit reached; narrow the scope".into());
+            if fewest.get(file).is_some_and(|&old| old <= hops) {
+                continue;
             }
+            fewest.insert(file, hops);
             if file == to {
                 let mut path = Vec::new();
                 let mut current = key;
@@ -348,7 +348,7 @@ impl<'a> Index<'a> {
                     current = *parent;
                 }
                 path.reverse();
-                return Ok(Some((cost, path)));
+                return Some((cost, path));
             }
             if hops == MAX_STEPS {
                 continue;
@@ -367,7 +367,7 @@ impl<'a> Index<'a> {
                 q.push(Reverse((next_cost, candidate.1, candidate.0)));
             }
         }
-        Ok(None)
+        None
     }
 }
 
@@ -480,7 +480,7 @@ impl Graph {
         })
     }
 
-    /// Minimum-cost known route within the hop and search limits. Never follows test-only links implicitly.
+    /// Minimum-cost known route within the hop limit. Never follows test-only links implicitly.
     pub fn route(&self, from: &str, to: &str) -> Result<String, String> {
         Ok(self.path(from, to)?.text)
     }
@@ -533,17 +533,9 @@ impl Graph {
         let starts = connections(from)?;
         let ends = connections(to)?;
         let mut best: Option<(usize, Vec<GraphLink>)> = None;
-        let mut exhausted = false;
         for (start, first) in &starts {
             for (end, last) in &ends {
-                let result = match index.route(start, end) {
-                    Ok(result) => result,
-                    Err(_) => {
-                        exhausted = true;
-                        continue;
-                    }
-                };
-                let Some((cost, steps)) = result else {
+                let Some((cost, steps)) = index.route(start, end) else {
                     continue;
                 };
                 let mut links = route_links(start, &steps);
@@ -582,9 +574,6 @@ impl Graph {
                 }
             }
         }
-        if best.is_none() && exhausted {
-            return Err("route search limit reached; narrow the scope".into());
-        }
         let links = best.map_or_else(Vec::new, |(_, links)| links);
         let text = if links.is_empty() {
             "No indexed route between the available anchors.\n".into()
@@ -614,7 +603,7 @@ impl Graph {
         };
         let (from, to) = (endpoint(from)?, endpoint(to)?);
         let seeds = vec![from.to_owned(), to.to_owned()];
-        let Some((_, path)) = index.route(from, to)? else {
+        let Some((_, path)) = index.route(from, to) else {
             return Ok(GraphAnswer {
                 text: "No indexed route within the hop limit; inspect both ends directly.\n".into(),
                 seeds,

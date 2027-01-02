@@ -302,6 +302,91 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    /// Write each `(file, imports)` and commit it alone, so history adds no link between them.
+    fn linked(root: &Path, files: &[(String, Vec<String>)]) {
+        for (file, imports) in files {
+            let source: String = imports
+                .iter()
+                .map(|i| format!("import './{i}';\n"))
+                .collect();
+            fs::write(root.join(format!("{file}.ts")), source).unwrap();
+            commit(root, "file", &[&format!("{file}.ts")]);
+        }
+    }
+
+    fn stops(graph: &Graph, from: &str, to: &str) -> Vec<String> {
+        let answer = graph.path(from, to).unwrap();
+        answer.links.into_iter().map(|link| link.to).collect()
+    }
+
+    #[test]
+    fn a_route_is_found_past_hundreds_of_cheaper_files() {
+        let root = repo("wide-route");
+        let noise: Vec<_> = (0..600).map(|i| format!("n{i}")).collect();
+        for file in &noise {
+            fs::write(root.join(format!("{file}.ts")), "export {};\n").unwrap();
+        }
+        run(&root, &["add", "-A"]);
+        run(&root, &["commit", "-qm", "noise"]);
+        let step = |file: &str, next: &str| (file.to_owned(), vec![next.to_owned()]);
+        linked(
+            &root,
+            &[
+                ("target".to_owned(), vec![]),
+                step("far3", "target"),
+                step("far2", "far3"),
+                step("far1", "far2"),
+                (
+                    "start".to_owned(),
+                    noise.into_iter().chain(["far1".to_owned()]).collect(),
+                ),
+            ],
+        );
+        let graph = Graph::load(&root, None).unwrap();
+        assert_eq!(
+            stops(&graph, "start.ts", "target.ts"),
+            ["far1.ts", "far2.ts", "far3.ts", "target.ts"]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_costlier_start_with_fewer_steps_still_reaches_the_step_limit() {
+        // Two imports to `mid` are cheaper than the one shared commit, but leave the target 8 steps away.
+        let root = repo("step-limit");
+        let step = |file: &str, next: &str| (file.to_owned(), vec![next.to_owned()]);
+        linked(
+            &root,
+            &[
+                ("target".to_owned(), vec![]),
+                step("m5", "target"),
+                step("m4", "m5"),
+                step("m3", "m4"),
+                step("m2", "m3"),
+                step("m1", "m2"),
+                step("mid", "m1"),
+                step("via", "mid"),
+                step("start", "via"),
+            ],
+        );
+        commit(&root, "together", &["start.ts", "mid.ts"]);
+        let graph = Graph::load(&root, None).unwrap();
+        assert_eq!(stops(&graph, "start.ts", "mid.ts"), ["via.ts", "mid.ts"]);
+        assert_eq!(
+            stops(&graph, "start.ts", "target.ts"),
+            [
+                "mid.ts",
+                "m1.ts",
+                "m2.ts",
+                "m3.ts",
+                "m4.ts",
+                "m5.ts",
+                "target.ts"
+            ]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[test]
     fn cache_discards_side_branch_units_after_switching_to_a_merge() {
         let root = repo("first-parent-switch");
