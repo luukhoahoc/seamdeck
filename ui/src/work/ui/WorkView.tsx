@@ -41,10 +41,7 @@ import {
 import { type Issue, readIssue, readMr, trackerUrl } from "../model";
 import { type Mr, type Pipeline, reviewClient } from "../review";
 import { type ListCacheMode, type Target, resolve, runner } from "../transport";
-import { useProject } from "../../insight/InsightPage";
-import { proofIndex } from "../../insight/ProofChip";
-import { type TopicSummary, useOverview } from "../../insight/overview";
-import { refKey } from "../../insight/model";
+import { useProject } from "../../core/project";
 import { ItemPane, issueRefs, mrRefs } from "./ItemPane";
 import { PipelineDrawer } from "./ReviewDrawers";
 import { RunPipeline } from "./pipelineControls";
@@ -94,15 +91,6 @@ export function WorkView(props: {
   const targetKey = JSON.stringify(props.target);
   const target = useMemo(() => props.target, [targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const run = useMemo(() => runner(host), [host]);
-  // Proof chips on rows and cards come from the sidebar's topic summary: no read per row.
-  const [project] = useProject();
-  const ov = useOverview(host, props.compound ? null : project);
-  const proofs = useMemo(() => proofIndex(ov?.topics), [ov]);
-  const issueProof = useCallback(
-    (x: Issue) => firstHit(proofs, issueRefs(x)),
-    [proofs],
-  );
-  const mrProof = useCallback((m: Mr) => firstHit(proofs, mrRefs(m)), [proofs]);
   const review = useMemo(() => reviewClient(target, run), [target, run]);
   const [data, setData] = useState<Loaded | null>(
     () => cachedList(target)?.data ?? null,
@@ -481,14 +469,13 @@ export function WorkView(props: {
         todayTick={todayTick}
         showRepo={showRepo}
         onMove={(x, c) => void move(x, c)}
-        proof={issueProof}
         hostName={host.id}
       >
         {today}
       </IssuesView>
     );
   } else if (data.kind === "mrs") {
-    body = <MrsView {...vp} items={mrItems} proof={mrProof} />;
+    body = <MrsView {...vp} items={mrItems} />;
   } else {
     body = <PipelinesView {...vp} items={data.items} />;
   }
@@ -604,11 +591,3 @@ function Skeleton() {
     </div>
   );
 }
-
-const firstHit = (m: Map<string, TopicSummary>, refs: string[]) => {
-  for (const r of refs) {
-    const s = m.get(refKey(r));
-    if (s) return s;
-  }
-  return null;
-};

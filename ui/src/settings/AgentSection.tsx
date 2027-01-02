@@ -6,10 +6,13 @@ import { useNotify } from "../kit/overlay";
 
 /** The MCP tools `seamdeck mcp` serves (crates/mcp). */
 const TOOLS = [
-  { name: "seamdeck_context", key: "agent.tool.context", writes: false },
-  { name: "seamdeck_record_decision", key: "agent.tool.decision", writes: true },
-  { name: "seamdeck_record_check", key: "agent.tool.check", writes: true },
-  { name: "seamdeck_record_affect", key: "agent.tool.affect", writes: true },
+  { name: "seamdeck_map", key: "agent.tool.map", writes: false },
+  { name: "seamdeck_why", key: "agent.tool.why", writes: false },
+  { name: "seamdeck_path", key: "agent.tool.path", writes: false },
+  { name: "seamdeck_arch", key: "agent.tool.arch", writes: false },
+  { name: "seamdeck_show", key: "agent.tool.show", writes: false },
+  { name: "seamdeck_refresh", key: "agent.tool.refresh", writes: false },
+  { name: "seamdeck_record", key: "agent.tool.record", writes: true },
 ] as const;
 
 /** Each harness keeps MCP servers in its own file and format, so the snippet is per harness. */
@@ -50,7 +53,7 @@ export function AgentSection() {
       <p className="sd-lead sd-inline-lead">
         <Folder className="sd-icon sd-icon-xs" />
         <span>
-          {t("agent.lead.pre")} <span className="sd-code-inline">docs/insights/</span> {t("agent.lead.post")}
+          {t("agent.lead.pre")} <span className="sd-code-inline">docs/why/</span> {t("agent.lead.post")}
         </span>
       </p>
       <section className="sd-card">

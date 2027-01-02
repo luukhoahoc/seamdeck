@@ -211,17 +211,14 @@ fn settings_round_trip_through_web() {
     rpc(
         &w,
         "work.host.set",
-        json!({"host": "codex", "insightDelete": true}),
+        json!({"host": "codex", "write": false}),
     );
     let a = rpc(&w, "work.audit.list", json!({"limit": 1}));
     let entries = a["result"]["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(
-        (
-            entries[0]["by"].clone(),
-            entries[0]["insightDelete"].clone()
-        ),
-        (json!("web"), json!(true))
+        (entries[0]["by"].clone(), entries[0]["write"].clone()),
+        (json!("web"), json!(false))
     );
     assert_eq!(
         rpc(&w, "work.audit.list", json!({"limit": 0}))["error"]["code"],

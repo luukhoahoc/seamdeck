@@ -1,7 +1,0 @@
-flowchart TD
-  A[Login attempt] --> B{Password correct?}
-  B -- yes --> C[Reset counter] --> D[Session]
-  B -- no --> E[Increment counter]
-  E --> F{Count >= 5 in 10 min?}
-  F -- yes --> G[Lock 15 min, HTTP 429]
-  F -- no --> H[Show error]

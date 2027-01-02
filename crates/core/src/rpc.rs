@@ -12,13 +12,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 
-use crate::context::Selector;
-use crate::language::{self, Language};
-use crate::model::{Actor, ActorKind, ApprovalVia};
 use crate::work::config::{self, WorkConfig};
 use crate::work::guard::{Auth, HttpRequest};
 use crate::work::{WorkError, list_cache, transport};
-use crate::{compound, export, files, flow, gate, graph, insight, prompt};
+use crate::{compound, files, graph, prompt};
 
 /// Version of this contract (BR-X02). Adapters declare the range they speak, e.g. `>=1.0 <2`.
 pub const API_VERSION: &str = "1.0.0";
@@ -82,7 +79,7 @@ impl From<WorkError> for RpcError {
     }
 }
 
-pub const METHODS: [&str; 43] = [
+pub const METHODS: [&str; 30] = [
     "ping",
     "os.notify",
     "os.copy",
@@ -113,19 +110,6 @@ pub const METHODS: [&str; 43] = [
     "release.check",
     "release.repo",
     "insight.projects",
-    "insight.stamp",
-    "insight.read",
-    "insight.file",
-    "insight.stale",
-    "insight.forRef",
-    "insight.coverage",
-    "insight.delete",
-    "insight.gate",
-    "insight.export",
-    "insight.shipPrompt",
-    "insight.flowPrompt",
-    "insight.approve",
-    "insight.language",
 ];
 
 pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, RpcError> {
@@ -134,12 +118,6 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
             "unknown host id \"{}\"",
             ctx.host
         )));
-    }
-    if method.starts_with("insight.")
-        && !matches!(method, "insight.projects" | "insight.language")
-        && !crate::repo::legacy_insight_enabled()
-    {
-        return Err(RpcError { code: -32601, kind: "MethodNotFound", message: "legacy Insight RPC is disabled; use Compound or inspect old files with seamdeck migrate".into() });
     }
     match method {
         "ping" => {
@@ -151,7 +129,7 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 "host": ctx.host,
                 "transport": ctx.transport,
                 "features": ["work", "insight", "compound", "release"],
-                "capabilities": {"write": h.write, "insightDelete": h.insight_delete},
+                "capabilities": {"write": h.write},
             }))
         }
         "os.notify" => {
@@ -372,17 +350,15 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 &ctx.host,
                 target,
                 flag("write")?,
-                flag("insightDelete")?,
             )
             .map_err(RpcError::config)?;
-            Ok(json!({"host": target, "write": h.write, "insightDelete": h.insight_delete}))
+            Ok(json!({"host": target, "write": h.write}))
         }
         // Repositories the user's harnesses already know, to pick from (no `project` yet).
         "insight.projects" => {
             if params.get("project").is_some() {
                 let root = project(params)?;
-                let (roots, partial) =
-                    crate::projects::nested_mode(&root, crate::repo::legacy_insight_enabled());
+                let (roots, partial) = crate::projects::nested(&root);
                 return Ok(json!({"roots": roots, "partial": partial}));
             }
             let home = std::env::home_dir().unwrap_or_default();
@@ -426,154 +402,6 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
         }
         // The tracker project, branches and tags of a checkout; the remote's credentials stay out.
         "release.repo" => Ok(json!(crate::release::repo(&project(params)?))),
-        "insight.stamp" => Ok(insight::stamp(&project(params)?)?),
-        "insight.read" => Ok(insight::read(&project(params)?)?),
-        "insight.file" => Ok(insight::file(
-            &project(params)?,
-            str_param(params, "path")?,
-        )?),
-        "insight.stale" => Ok(insight::stale(
-            &project(params)?,
-            str_param(params, "topic")?,
-        )?),
-        "insight.forRef" => Ok(insight::for_ref(
-            &project(params)?,
-            str_param(params, "ref")?,
-        )?),
-        "insight.coverage" => {
-            let list = |k: &str| -> Result<Vec<String>, RpcError> {
-                params[k]
-                    .as_array()
-                    .ok_or_else(|| RpcError::params(format!("{k} must be a list of strings")))?
-                    .iter()
-                    .map(|v| {
-                        v.as_str().map(str::to_owned).ok_or_else(|| {
-                            RpcError::params(format!("{k} must be a list of strings"))
-                        })
-                    })
-                    .collect()
-            };
-            Ok(insight::coverage(
-                &project(params)?,
-                &list("refs")?,
-                &list("files")?,
-            )?)
-        }
-        "insight.gate" => {
-            let mode = gate::Mode::parse(opt_str(params, "mode")?.unwrap_or("full"))
-                .ok_or_else(|| RpcError::params("mode must be lite or full"))?;
-            Ok(gate::gate(
-                &project(params)?,
-                &gate::Request {
-                    selector: selector(params)?,
-                    base: opt_str(params, "base")?.map(str::to_owned),
-                    mode,
-                    ignore: Vec::new(),
-                    description: opt_str(params, "description")?.map(str::to_owned),
-                    files: match &params["files"] {
-                        Value::Null => None,
-                        Value::Array(a) => Some(
-                            a.iter()
-                                .map(|v| {
-                                    v.as_str().map(str::to_owned).ok_or_else(|| {
-                                        RpcError::params("files must be a list of strings")
-                                    })
-                                })
-                                .collect::<Result<_, _>>()?,
-                        ),
-                        _ => return Err(RpcError::params("files must be a list of strings")),
-                    },
-                },
-            )?)
-        }
-        "insight.export" => {
-            let format = export::Format::parse(opt_str(params, "format")?.unwrap_or("mr"))
-                .ok_or_else(|| RpcError::params("format must be mr or csv"))?;
-            let language = language::load(&ctx.config_path);
-            let text = export::export(&project(params)?, &selector(params)?, format, language)?;
-            Ok(json!({"text": text}))
-        }
-        "insight.shipPrompt" => {
-            let mode = gate::Mode::parse(opt_str(params, "mode")?.unwrap_or("full"))
-                .ok_or_else(|| RpcError::params("mode must be lite or full"))?;
-            let (text, topic) = prompt::ship(
-                &project(params)?,
-                &prompt::ShipInput {
-                    reference: str_param(params, "ref")?.to_owned(),
-                    url: opt_str(params, "url")?.map(str::to_owned),
-                    title: opt_str(params, "title")?.map(str::to_owned),
-                    branch: opt_str(params, "branch")?.map(str::to_owned),
-                    mode,
-                    language: language::load(&ctx.config_path),
-                },
-            )?;
-            Ok(json!({"text": text, "topic": topic}))
-        }
-        "insight.flowPrompt" => {
-            let ask = str_param(params, "ask")?;
-            let ask = prompt::Ask::parse(ask)
-                .ok_or_else(|| RpcError::params(format!("unknown ask {ask}")))?;
-            let ids: Vec<String> = match &params["ids"] {
-                Value::Null => Vec::new(),
-                v => serde_json::from_value(v.clone())
-                    .map_err(|_| RpcError::params("ids must be a list of strings"))?,
-            };
-            let place: prompt::Place = serde_json::from_value(params.clone())
-                .map_err(|e| RpcError::params(format!("env or mr: {e}")))?;
-            let text = prompt::for_topic(
-                &project(params)?,
-                str_param(params, "topic")?,
-                ask,
-                &ids,
-                &place,
-                language::load(&ctx.config_path),
-            )?;
-            Ok(json!({"text": text}))
-        }
-        // The person pressed the button. `subject` is what they were shown, so a topic that has
-        // changed since is refused (AC-9).
-        "insight.approve" => {
-            let gate = serde_json::from_value(params["gate"].clone())
-                .map_err(|_| RpcError::params("gate must be direction, plan, proof or final"))?;
-            let project = project(params)?;
-            let topic = str_param(params, "topic")?;
-            let change = flow::Change::Approve {
-                gate,
-                quote: None,
-                subject: Some(str_param(params, "subject")?.to_owned()),
-            };
-            let by = Actor {
-                kind: ActorKind::Human,
-                name: None,
-                harness: None,
-                session: None,
-            };
-            flow::record(&project, topic, change, ApprovalVia::Panel, by)?;
-            insight::invalidate(&project);
-            Ok(json!({"flow": flow::topic_state(&project, topic)?}))
-        }
-        "insight.language" => {
-            // The language Insight is written in; `language: null` follows the chat.
-            if let Some(value) = params.get("language") {
-                let language =
-                    match value {
-                        Value::Null => None,
-                        v => Some(v.as_str().and_then(Language::parse).ok_or_else(|| {
-                            RpcError::params("language must be vi, en, zh or null")
-                        })?),
-                    };
-                language::save(&ctx.config_path, language).map_err(RpcError::config)?;
-            }
-            Ok(json!({"language": language::load(&ctx.config_path)}))
-        }
-        "insight.delete" => {
-            let allowed = load(ctx)?.host(&ctx.host).insight_delete;
-            Ok(insight::delete(
-                &project(params)?,
-                str_param(params, "path")?,
-                allowed,
-            )?)
-        }
         "work.audit.list" => {
             let limit = match params.get("limit") {
                 None | Some(Value::Null) => 20,
@@ -807,15 +635,6 @@ fn project(params: &Value) -> Result<PathBuf, RpcError> {
     Ok(crate::repo::project_dir(str_param(params, "project")?)?)
 }
 
-/// `topic` / `ref` / `branch`, as `seamdeck_context` reads them (BR-C01).
-fn selector(params: &Value) -> Result<Selector, RpcError> {
-    Ok(Selector {
-        topic: opt_str(params, "topic")?.map(str::to_owned),
-        reference: opt_str(params, "ref")?.map(str::to_owned),
-        branch: opt_str(params, "branch")?.map(str::to_owned),
-    })
-}
-
 fn files_state(s: &config::FileSettings) -> Value {
     let dir = files::folder(s.save_dir.as_deref());
     json!({
@@ -949,7 +768,6 @@ pub fn set_host(
     by: &str,
     host: &str,
     write: Option<bool>,
-    insight_delete: Option<bool>,
 ) -> Result<config::HostSettings, String> {
     if !config::is_host_id(host) {
         return Err(format!(
@@ -958,14 +776,8 @@ pub fn set_host(
     }
     let mut cfg = config::load(path)?;
     let mut h = cfg.host(host);
-    if write.is_none() && insight_delete.is_none() {
-        return Ok(h);
-    }
     if let Some(w) = write {
         h.write = w;
-    }
-    if let Some(d) = insight_delete {
-        h.insight_delete = d;
     }
     if h == cfg.host(host) {
         return Ok(h);
@@ -980,7 +792,6 @@ pub fn set_host(
             "by": by,
             "host": host,
             "write": h.write,
-            "insightDelete": h.insight_delete,
         });
         config::append_line(a, &line.to_string())?;
     }

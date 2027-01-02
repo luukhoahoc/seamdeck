@@ -21,11 +21,10 @@ const META: Record<string, { name: string; via: MessageKey; surfaces: MessageKey
   cli: { name: "CLI", via: "hosts.via.cli", surfaces: ["hosts.surface.terminal"] },
 };
 
-type Flag = keyof HostSettings;
-const OFF: HostSettings = { write: false, insightDelete: false };
+const OFF: HostSettings = { write: false };
 
 /**
- * One card per host with the same two switches (wireframes). They change right away through
+ * One card per host with its write switch (wireframes). It changes right away through
  * `work.host.set` (audited in core). Turning one on asks first; turning off never does.
  */
 export function HostsSection(props: { api: CoreApi; hosts: Record<string, HostSettings>; onChanged: () => void }) {
@@ -33,7 +32,7 @@ export function HostsSection(props: { api: CoreApi; hosts: Record<string, HostSe
   const host = useHost();
   const me = host.id;
   const [hosts, setHosts] = useState(props.hosts);
-  const [pending, setPending] = useState<{ host: string; flag: Flag } | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { api, onChanged } = props;
@@ -44,12 +43,12 @@ export function HostsSection(props: { api: CoreApi; hosts: Record<string, HostSe
   useEffect(() => setHosts(props.hosts), [props.hosts]);
   useEffect(loadAudit, [loadAudit]);
 
-  const apply = async (id: string, flag: Flag, value: boolean) => {
+  const apply = async (id: string, write: boolean) => {
     setPending(null);
     setError(null);
     try {
-      const r = await api.setHost(id, { [flag]: value });
-      setHosts((h) => ({ ...h, [id]: { write: r.write, insightDelete: r.insightDelete } }));
+      const r = await api.setHost(id, { write });
+      setHosts((h) => ({ ...h, [id]: { write: r.write } }));
       loadAudit();
       onChanged();
     } catch (e) {
@@ -81,20 +80,14 @@ export function HostsSection(props: { api: CoreApi; hosts: Record<string, HostSe
               </span>
               {m ? <span className="sd-hint sd-host-via">{t(m.via)}</span> : null}
             </header>
-            {(["write", "insightDelete"] as const).map((flag) => (
-              <div key={flag} className="sd-sw-row">
-                <div title={id === me ? undefined : t(flag === "write" ? "hosts.write.long" : "hosts.insightDelete.long")}>
-                  <b>{t(flag === "write" ? "hosts.write" : "hosts.insightDelete")}</b>
-                  {/* Said once, on this app's card; the others carry it as a tooltip. */}
-                  {id === me ? <p className="sd-hint">{t(flag === "write" ? "hosts.write.long" : "hosts.insightDelete.long")}</p> : null}
-                </div>
-                <Toggle
-                  label={`${id}: ${t(flag === "write" ? "hosts.write" : "hosts.insightDelete")}`}
-                  checked={h[flag]}
-                  onChange={(v) => (v ? setPending({ host: id, flag }) : void apply(id, flag, false))}
-                />
+            <div className="sd-sw-row">
+              <div title={id === me ? undefined : t("hosts.write.long")}>
+                <b>{t("hosts.write")}</b>
+                {/* Said once, on this app's card; the others carry it as a tooltip. */}
+                {id === me ? <p className="sd-hint">{t("hosts.write.long")}</p> : null}
               </div>
-            ))}
+              <Toggle label={`${id}: ${t("hosts.write")}`} checked={h.write} onChange={(v) => (v ? setPending(id) : void apply(id, false))} />
+            </div>
             {m ? (
               <div className="sd-host-surfaces">
                 <span className="sd-hint">{t("hosts.surfaces")}</span>
@@ -110,10 +103,10 @@ export function HostsSection(props: { api: CoreApi; hosts: Record<string, HostSe
       })}
       {pending ? (
         <ConfirmOn
-          title={t(pending.flag === "write" ? "hosts.confirm.writeTitle" : "hosts.confirm.deleteTitle", { host: nameOf(pending.host) })}
-          text={t(pending.flag === "write" ? "hosts.confirm.write" : "hosts.confirm.insightDelete", { host: label(pending.host) })}
+          title={t("hosts.confirm.writeTitle", { host: nameOf(pending) })}
+          text={t("hosts.confirm.write", { host: label(pending) })}
           onCancel={() => setPending(null)}
-          onConfirm={() => void apply(pending.host, pending.flag, true)}
+          onConfirm={() => void apply(pending, true)}
         />
       ) : null}
       <h3 className="sd-h">{t("hosts.audit")}</h3>
@@ -129,7 +122,6 @@ export function HostsSection(props: { api: CoreApi; hosts: Record<string, HostSe
                 by: a.by,
                 host: a.host,
                 write: t(a.write ? "common.on" : "common.off"),
-                insightDelete: t(a.insightDelete ? "common.on" : "common.off"),
               })}
             </li>
           ))}

@@ -17,8 +17,8 @@ describe("mcpAppHost", () => {
   it("sends every core command through the seamdeck_rpc tool and unwraps the result", async () => {
     const callTool = vi.fn(async () => text({ result: { ok: 1 } }));
     const host = mcpAppHost(bridge(callTool), "antigravity", "/work/app");
-    await expect(host.invoke("insight.read", { project: "/work/app" })).resolves.toEqual({ ok: 1 });
-    expect(callTool).toHaveBeenCalledWith("seamdeck_rpc", { method: "insight.read", params: { project: "/work/app" } });
+    await expect(host.invoke("compound.list", { project: "/work/app" })).resolves.toEqual({ ok: 1 });
+    expect(callTool).toHaveBeenCalledWith("seamdeck_rpc", { method: "compound.list", params: { project: "/work/app" } });
     await host.invoke("ping");
     expect(callTool).toHaveBeenLastCalledWith("seamdeck_rpc", { method: "ping", params: {} });
   });

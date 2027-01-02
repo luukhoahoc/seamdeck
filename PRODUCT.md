@@ -39,7 +39,6 @@ The published 0.10.1 release uses the legacy ledger; the preview is not yet acce
 ## Evidence on Hand
 
 - `test/cochange.py`: replay of one repository's merge history.
-- `fixtures/insight-demo/`: demo data in the 0.10.1 format.
 - No testimonials, user counts or adoption figures exist. Do not invent them.
 
 ## Product Principles

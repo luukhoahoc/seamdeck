@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { coreApi } from "../core/api";
 import { copyThen } from "../host/clipboard";
 import { useHost } from "../host/context";
-import { useProject } from "./InsightPage";
+import { useProject } from "../core/project";
 import "./compound.css";
 
 const VIEWS = [

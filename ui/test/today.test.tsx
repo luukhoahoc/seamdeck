@@ -184,7 +184,7 @@ function fakeHost(opts: { fail?: string; write?: boolean; changes?: Change[]; vi
       const r = ((): unknown => {
         switch (method) {
           case "ping":
-            return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work", "compound", "release"], capabilities: { write: opts.write ?? false, insightDelete: false } };
+            return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work", "compound", "release"], capabilities: { write: opts.write ?? false } };
           case "work.config.get":
             return { connections: [conn], views: opts.views ?? [], active: opts.active ?? null, hosts: {} };
           case "work.cli":

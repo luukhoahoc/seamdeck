@@ -1,8 +1,0 @@
-sequenceDiagram
-  participant U as Finance user
-  participant A as API
-  participant D as Database
-  U->>A: GET /reports/2026-11.csv
-  A->>D: query rows
-  D-->>A: rows
-  A-->>U: BOM + CSV stream

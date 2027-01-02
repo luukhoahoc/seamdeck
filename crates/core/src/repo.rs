@@ -9,11 +9,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::work::WorkError;
 
-/// Host process opt-in for the old ledger during compatibility tests and upgrades.
-pub fn legacy_insight_enabled() -> bool {
-    std::env::var_os("SEAMDECK_LEGACY_INSIGHT").as_deref() == Some(std::ffi::OsStr::new("1"))
-}
-
 static REVISION: AtomicU64 = AtomicU64::new(1);
 
 /// Process-local revision observable by an attached repository panel.

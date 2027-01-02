@@ -4,7 +4,7 @@ import { CircleAlert, CircleCheckBig, CircleHelp, FolderOpen, GitCompareArrows, 
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useHost } from "../host/context";
 import { useT, uiLocale } from "../i18n";
-import { PickProject } from "../insight/InsightPage";
+import { PickProject } from "../core/project";
 import { useHand } from "../kit/hand";
 import { SelectField } from "../kit/kit";
 import { ago } from "../work/board";

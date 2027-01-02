@@ -43,7 +43,7 @@ function fakeHost(seed: { connections?: Connection[]; views?: View[]; hosts?: Re
       const r = ((): unknown => {
         switch (method) {
           case "ping":
-            return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work", "insight"], capabilities: { write: false, insightDelete: false } };
+            return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work", "insight"], capabilities: { write: false } };
           case "work.config.get":
             return { connections: state.connections, views: state.views, active: state.active, hosts: state.hosts };
           case "work.config.set": {
@@ -56,9 +56,8 @@ function fakeHost(seed: { connections?: Connection[]; views?: View[]; hosts?: Re
           }
           case "work.host.set": {
             const id = params.host as string;
-            const h = { ...(state.hosts[id] ?? { write: false, insightDelete: false }) };
+            const h = { ...(state.hosts[id] ?? { write: false }) };
             if (typeof params.write === "boolean") h.write = params.write;
-            if (typeof params.insightDelete === "boolean") h.insightDelete = params.insightDelete;
             state.hosts = { ...state.hosts, [id]: h };
             state.audit.push({ at: 1796963000, by: "web", host: id, ...h });
             return { host: id, ...h };
@@ -266,8 +265,8 @@ describe("Settings page", () => {
   it("agent context lists the MCP tools and gives each harness its config", async () => {
     const { host } = fakeHost();
     renderPage(host, "en", "agent");
-    expect(await screen.findByText("seamdeck_context")).toBeTruthy();
-    expect(screen.getByText("seamdeck_record_check")).toBeTruthy();
+    expect(await screen.findByText("seamdeck_why")).toBeTruthy();
+    expect(screen.getByText("seamdeck_record")).toBeTruthy();
     const claude = screen.getByRole("region", { name: "Claude Code" });
     fireEvent.click(within(claude).getByRole("button", { name: "Show config" }));
     expect(within(claude).getByText(/"command": "seamdeck"/)).toBeTruthy();

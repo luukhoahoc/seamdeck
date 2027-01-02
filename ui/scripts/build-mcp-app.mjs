@@ -18,31 +18,10 @@ const englishLocalePlugin = {
     }));
   },
 };
-const result = await build({ absWorkingDir: root, plugins: [englishLocalePlugin], charset: "utf8", entryPoints: ["src/mcp-app/entry.ts"], bundle: true, minify: true, write: false, outfile: "bundle.js", format: "iife", platform: "browser", target: "es2022", legalComments: "none", define: { "process.env.NODE_ENV": '"production"' }, logLevel: "info" });
-const js = result.outputFiles[0]?.text;
-const css = await readFile(`${root}src/mcp-app/style.css`, "utf8");
-if (!js) throw new Error("esbuild did not produce the MCP App bundle");
-const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>Seamdeck Insight</title><style>${css}</style></head><body><div id="app"></div><script>${js}</script></body></html>`;
-await writeFile(`${outDir}/insight.html`, html);
-console.log(`Built ${outDir}/insight.html (${Buffer.byteLength(html)} bytes)`);
-
-// Split Mermaid into a separate lazy bundle (`mermaid.js`) so the initial MCP App HTML drops
-// from ~7 MiB to ~1.4 MiB and parses ~5x faster when opening Seamdeck in Antigravity.
-const stubMermaidPlugin = {
-  name: "external-mermaid",
-  setup(b) {
-    b.onResolve({ filter: /^mermaid$/ }, () => ({ path: "mermaid", namespace: "ext-mermaid" }));
-    b.onLoad({ filter: /.*/, namespace: "ext-mermaid" }, () => ({
-      contents: "export default null;",
-      loader: "js",
-    }));
-  },
-};
 const APP_MAX = 8 * 1024 * 1024; // the server refuses a larger file (Antigravity's own cap is 10 MiB)
-const MERMAID_MAX = 10 * 1024 * 1024;
 const app = await build({
   absWorkingDir: root,
-  plugins: [englishLocalePlugin, stubMermaidPlugin],
+  plugins: [englishLocalePlugin],
   alias: { "@schema": "../schema/ts" },
   charset: "utf8",
   entryPoints: { app: "src/mcp-app/full.tsx" },
@@ -69,25 +48,3 @@ const appBytes = Buffer.byteLength(appHtml);
 if (appBytes > APP_MAX) throw new Error(`Seamdeck app is ${appBytes} bytes, over the ${APP_MAX} byte limit`);
 await writeFile(`${outDir}/seamdeck.html`, appHtml);
 console.log(`Built ${outDir}/seamdeck.html (${appBytes} bytes of ${APP_MAX})`);
-
-const mmd = await build({
-  absWorkingDir: root,
-  entryPoints: { mermaid: "src/insight/mermaid-bundle.ts" },
-  bundle: true,
-  minify: true,
-  write: false,
-  outdir: "mmd-out",
-  format: "iife",
-  globalName: "__seamdeckMermaidMod",
-  platform: "browser",
-  target: "es2022",
-  legalComments: "none",
-  define: { "process.env.NODE_ENV": '"production"' },
-  logLevel: "info",
-});
-const mmdJs = mmd.outputFiles.find((f) => f.path.endsWith(".js"))?.text;
-if (!mmdJs) throw new Error("esbuild did not produce the Mermaid lazy bundle");
-const mmdBytes = Buffer.byteLength(mmdJs);
-if (mmdBytes > MERMAID_MAX) throw new Error(`Mermaid bundle is ${mmdBytes} bytes, over the ${MERMAID_MAX} byte limit`);
-await writeFile(`${outDir}/mermaid.js`, mmdJs);
-console.log(`Built ${outDir}/mermaid.js (${mmdBytes} bytes of ${MERMAID_MAX})`);

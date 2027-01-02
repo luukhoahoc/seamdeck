@@ -117,7 +117,7 @@ describe("sidebar toggle", () => {
   const views = [] as unknown[];
   const appHost = (): HostPort =>
     host("web", (async (method: string) => {
-      if (method === "ping") return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work"], capabilities: { write: false, insightDelete: false } };
+      if (method === "ping") return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work"], capabilities: { write: false } };
       if (method === "work.config.get") return { connections: [], views, active: null, hosts: {} };
       return {};
     }) as HostPort["invoke"]);

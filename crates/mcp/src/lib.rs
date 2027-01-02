@@ -1,9 +1,9 @@
 //! `seamdeck mcp`: a Model Context Protocol server over stdio for any agent harness (spec 04
-//! §3.1, D14). Three tools: read the context of the topic the agent works on, record a decision,
-//! record a check verdict. All logic is in `seamdeck-core`; this crate only speaks the protocol.
+//! §3.1, D14): the code map, graph navigation and Compound records. All logic is in
+//! `seamdeck-core`; this crate only speaks the protocol.
 //!
 //! Spoken by hand (newline-delimited JSON-RPC 2.0, MCP stdio transport) instead of `rmcp`: the
-//! core is blocking and three tools do not justify an async runtime (docs/plan/p2.md).
+//! core is blocking and a few tools do not justify an async runtime.
 
 #[cfg(unix)]
 use std::collections::HashMap;
@@ -14,14 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(unix)]
 use std::sync::{Arc, Mutex};
 
-use seamdeck_core::context::{self, CheckUpdate, NewDecision, OpenItemChange, Selector};
-use seamdeck_core::flow;
-use seamdeck_core::gate::{self, Mode};
-use seamdeck_core::language;
-use seamdeck_core::model::{Actor, ActorKind, Affect, ApprovalVia, OpenItemKind, Status};
 #[cfg(unix)]
 use seamdeck_core::projects;
-use seamdeck_core::{codemap, prompt};
+use seamdeck_core::{codemap, compound, prompt};
 use serde_json::{Value, json};
 
 #[cfg(unix)]
@@ -68,7 +63,7 @@ impl CachedAsset {
     }
 }
 
-/// Restricted app-mode server, isolated from the legacy dispatcher (Unix only: root-anchored reads).
+/// The Seamdeck app as an MCP App (Unix only: root-anchored reads).
 #[cfg(unix)]
 pub struct AppServer {
     /// The repository the app and its read tools work on: `--project` at first, then whatever
@@ -80,21 +75,16 @@ pub struct AppServer {
     /// connects with empty capabilities yet renders MCP Apps).
     assume_ui: bool,
     google_entrypoints: Vec<String>,
-    /// Full mode: the view also runs core commands for this host. None: read-only Insight text.
-    bridge: Option<Bridge>,
-    /// Unified mode (`--with-tools`): also serve all `seamdeck_record_*` and `seamdeck_gate` tools
-    /// from the same process so `current` repo and cache invalidations are shared live.
+    /// The view's door into core, as this host.
+    bridge: Bridge,
+    /// Unified mode (`--with-tools`): also serve the agent tools from the same process so the
+    /// `current` repository is shared live.
     tools: Option<Server>,
 }
 
-/// Where the legacy read-only Insight view and the full Seamdeck view are served from.
-#[cfg(unix)]
-const INSIGHT_URI: &str = "ui://seamdeck/insight.html";
 #[cfg(unix)]
 const APP_URI: &str = "ui://seamdeck/app.html";
-/// The legacy view stays small; the full app carries Mermaid (Antigravity's own cap is 10 MiB).
-#[cfg(unix)]
-const INSIGHT_HTML_MAX: u64 = 512 * 1024;
+/// Antigravity's own cap is 10 MiB.
 #[cfg(unix)]
 const APP_HTML_MAX: u64 = 8 * 1024 * 1024;
 /// The host id Claude Desktop's launcher passes; it gets the side-panel preference.
@@ -107,8 +97,6 @@ const CODEX_HOST: &str = "codex";
 #[cfg(unix)]
 const MAX_IN_FLIGHT: usize = 24;
 #[cfg(unix)]
-const MERMAID_JS_MAX: u64 = 10 * 1024 * 1024;
-#[cfg(unix)]
 const ANTIGRAVITY_HOST: &str = "antigravity";
 
 /// The full view's door into core: one command per `seamdeck_rpc` call, as one host id, under the
@@ -119,8 +107,6 @@ struct Bridge {
     settings: seamdeck_core::rpc::Settings,
     host: String,
     current: Arc<Mutex<Option<PathBuf>>>,
-    /// Optional sibling `mermaid.js` loaded lazily when the user opens a diagram.
-    mermaid: Option<Arc<Mutex<CachedAsset>>>,
     /// Codex's directory, when the host is Codex.
     codex: Option<PathBuf>,
     /// The repository of each Codex thread that has one.
@@ -180,18 +166,8 @@ impl Bridge {
                     "host": self.host,
                     "project": project,
                     "revision": seamdeck_core::repo::revision(),
-                    "hasMermaid": self.mermaid.is_some(),
                 }))
             }
-            "app.mermaid" => match &self.mermaid {
-                Some(asset) => {
-                    let code = asset.lock().unwrap_or_else(|e| e.into_inner()).read_fresh();
-                    Ok(json!({"code": code.as_str()}))
-                }
-                None => Err(
-                    json!({"code": -32601, "message": "mermaid bundle not available", "data": {"kind": "NotFound"}}),
-                ),
-            },
             _ => {
                 let ctx = seamdeck_core::rpc::Context {
                     host: self.host.clone(),
@@ -226,33 +202,19 @@ fn glyph_icons() -> Value {
     json!([{"src":src,"mimeType":"image/svg+xml","sizes":["any"]}])
 }
 #[cfg(unix)]
-fn app_tool(name: &str, uri: &str) -> Value {
-    let description = match name {
-        "seamdeck_open" => {
-            "Open Seamdeck: Work boards, merge requests and Insight. Changes follow the host's write switch."
-        }
-        "seamdeck_open_insight" => {
-            "Open the Seamdeck Insight view: repository map and topic context (read-only)."
-        }
-        "seamdeck_map" => {
-            "Read the repository map: modules, file counts and Insight topics. Pass `cwd` (your workspace root) to choose the repository (read-only)."
-        }
-        _ => {
-            "Read the Insight topic context: each topic's goal and checks. Pass `cwd` (your workspace root) to choose the repository (read-only)."
-        }
-    };
-    let cwd = json!({"type":"string","description":"Absolute path of the repository (or a folder in it) to work on. Pass your workspace root; omit it only when Seamdeck already knows the project."});
-    json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":{"cwd":cwd},"additionalProperties":false},"_meta":{"ui":{"resourceUri":uri}}})
+fn open_tool() -> Value {
+    json!({
+        "name":"seamdeck_open",
+        "description":"Open Seamdeck: Work boards, merge requests, releases and Insight. Changes follow the host's write switch.",
+        "inputSchema":{"type":"object","properties":{"cwd":{"type":"string","description":"Absolute path of the repository (or a folder in it) to work on. Pass your workspace root; omit it only when Seamdeck already knows the project."}},"additionalProperties":false},
+        "_meta":{"ui":{"resourceUri":APP_URI}}
+    })
 }
 #[cfg(unix)]
 impl AppServer {
-    /// The read-only Insight view (map and context as text, no core commands).
-    pub fn open(project: Option<&Path>, html: &Path) -> Result<Self, String> {
-        Self::build(project, html, None)
-    }
-    /// The full Seamdeck view: also lets it run core commands as `host`, with the write switches
-    /// `work.json` keeps for that host id (off until the user turns them on).
-    pub fn open_full(
+    /// Serve the app and let it run core commands as `host`, with the write switches `work.json`
+    /// keeps for that host id (off until the user turns them on).
+    pub fn open(
         project: Option<&Path>,
         html: &Path,
         host: &str,
@@ -263,48 +225,30 @@ impl AppServer {
                 "host id \"{host}\" must be lowercase letters, digits or '-'"
             ));
         }
-        let current = Arc::new(Mutex::new(project.map(Path::to_owned)));
-        let mermaid = html.parent().map(|d| d.join("mermaid.js")).and_then(|p| {
-            CachedAsset::load(&p, MERMAID_JS_MAX, "10 MiB")
-                .ok()
-                .map(|a| Arc::new(Mutex::new(a)))
-        });
-        let bridge = Bridge {
-            settings,
-            host: host.to_owned(),
-            current,
-            mermaid,
-            codex: std::env::var_os("HOME")
-                .filter(|_| host == CODEX_HOST)
-                .map(|home| projects::codex_dir(Path::new(&home))),
-            threads: Arc::default(),
-        };
-        Self::build(project, html, Some(bridge))
-    }
-    fn build(project: Option<&Path>, html: &Path, bridge: Option<Bridge>) -> Result<Self, String> {
         if project.is_some_and(|p| !p.is_absolute()) || !html.is_absolute() {
             return Err("--project and --app-html must be absolute paths".into());
         }
-        let (max, label) = if bridge.is_some() {
-            (APP_HTML_MAX, "8 MiB")
-        } else {
-            (INSIGHT_HTML_MAX, "512 KiB")
-        };
-        let html = CachedAsset::load(html, max, label).map_err(|e| format!("app HTML: {e}"))?;
+        let page =
+            CachedAsset::load(html, APP_HTML_MAX, "8 MiB").map_err(|e| format!("app HTML: {e}"))?;
         if let Some(p) = project {
-            seamdeck_core::scoped::Project::open(p)?;
+            seamdeck_core::scoped::check(p)?;
         }
-        let current = bridge.as_ref().map_or_else(
-            || Arc::new(Mutex::new(project.map(Path::to_owned))),
-            |b| b.current.clone(),
-        );
+        let current = Arc::new(Mutex::new(project.map(Path::to_owned)));
         Ok(Self {
+            bridge: Bridge {
+                settings,
+                host: host.to_owned(),
+                current: current.clone(),
+                codex: std::env::var_os("HOME")
+                    .filter(|_| host == CODEX_HOST)
+                    .map(|home| projects::codex_dir(Path::new(&home))),
+                threads: Arc::default(),
+            },
             current,
-            html,
+            html: page,
             ui: false,
             assume_ui: false,
             google_entrypoints: Vec::new(),
-            bridge,
             tools: None,
         })
     }
@@ -315,24 +259,13 @@ impl AppServer {
         self.assume_ui = true;
         self
     }
-    /// Also expose all agent write/gate tools on this same MCP server so the UI panel and agent
-    /// share one process, one `current` repository, and instant cache invalidation.
+    /// Also expose the agent tools on this same MCP server so the UI panel and agent share one
+    /// process and one `current` repository.
     #[must_use]
-    pub fn with_tools(self, start: PathBuf, env: fn(&str) -> Option<String>) -> Self {
-        self.with_agent_server(Server::new(start).with_env(env))
-    }
-
-    #[must_use]
-    #[doc(hidden)]
-    pub fn with_legacy_tools(self, start: PathBuf, env: fn(&str) -> Option<String>) -> Self {
-        self.with_agent_server(Server::legacy(start).with_env(env))
-    }
-
-    fn with_agent_server(mut self, mut tools: Server) -> Self {
-        if let Some(bridge) = &self.bridge {
-            tools.write_host = Some(bridge.host.clone());
-            tools.settings_path = Some(bridge.settings.config_path.clone());
-        }
+    pub fn with_tools(mut self, start: PathBuf) -> Self {
+        let mut tools = Server::new(start);
+        tools.write_host = Some(self.bridge.host.clone());
+        tools.settings_path = Some(self.bridge.settings.config_path.clone());
         self.tools = Some(tools);
         self
     }
@@ -359,18 +292,15 @@ impl AppServer {
             .ok_or_else(|| format!("{cwd}: not inside a Git repository"))?
             .to_owned();
         *current = Some(root.clone());
-        if let (Some(bridge), Some(thread)) = (&self.bridge, thread) {
-            let mut threads = bridge.threads.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(thread) = thread {
+            let mut threads = self
+                .bridge
+                .threads
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             threads.insert(thread.to_owned(), root.clone());
         }
         Ok(root)
-    }
-    fn uri(&self) -> &'static str {
-        if self.bridge.is_some() {
-            APP_URI
-        } else {
-            INSIGHT_URI
-        }
     }
     /// Serve until the client closes stdin. `seamdeck_rpc` calls run on their own threads (a slow
     /// tracker call must not hold up the others); everything else is answered in order.
@@ -395,14 +325,14 @@ impl AppServer {
                         continue;
                     }
                 };
-                if let (Some(bridge), true) = (&self.bridge, self.ui)
+                if self.ui
                     && in_flight.load(Ordering::SeqCst) < MAX_IN_FLIGHT
                     && msg["method"] == "tools/call"
                     && msg["params"]["name"] == "seamdeck_rpc"
                     && let Some(id) = msg.get("id").cloned()
                 {
                     in_flight.fetch_add(1, Ordering::SeqCst);
-                    let bridge = bridge.clone();
+                    let bridge = self.bridge.clone();
                     let (send, in_flight) = (&send, &in_flight);
                     scope.spawn(move || {
                         let reply = match bridge.call(&msg["params"]) {
@@ -456,20 +386,11 @@ impl AppServer {
                         .filter_map(|entry| entry.as_str().or_else(|| entry["type"].as_str()))
                         .map(str::to_owned)
                         .collect();
-                let mut caps = json!({"tools":{}});
-                if self.bridge.is_some() {
-                    caps["prompts"] = json!({});
-                }
+                let mut caps = json!({"tools":{},"prompts":{}});
                 if self.ui {
                     caps["resources"] = json!({});
                     caps["extensions"] =
                         json!({"io.modelcontextprotocol/ui":{"mimeTypes":[MIME_TYPE]}});
-                }
-                if let Some(t) = &mut self.tools {
-                    t.harness = p["clientInfo"]["name"]
-                        .as_str()
-                        .map(|s| s.trim().to_owned())
-                        .filter(|s| !s.is_empty());
                 }
                 let mut init = json!({
                     "protocolVersion":PROTOCOL_VERSIONS.iter().find(|v|p["protocolVersion"]==**v).unwrap_or(&PROTOCOL_VERSIONS[0]),
@@ -477,45 +398,22 @@ impl AppServer {
                     "serverInfo":{"name":"seamdeck","version":env!("CARGO_PKG_VERSION")}
                 });
                 if self.tools.is_some() {
-                    init["instructions"] =
-                        json!(format!("{INSTRUCTIONS}\n\n{}", language::WRITING_RULES));
+                    init["instructions"] = json!(INSTRUCTIONS);
                 }
                 Ok(init)
             }
             "ping" => Ok(json!({})),
             "tools/list" => {
-                let launcher = if self.bridge.is_some() {
-                    "seamdeck_open"
-                } else {
-                    "seamdeck_open_insight"
-                };
-                let mut tools = if let Some(server) = &self.tools {
-                    let mut list = vec![app_tool(launcher, self.uri())];
-                    list.extend(tools(server.legacy));
-                    list
-                } else if self.bridge.is_some() {
-                    vec![app_tool(launcher, self.uri())]
-                } else {
-                    [launcher, "seamdeck_map", "seamdeck_context"]
-                        .into_iter()
-                        .map(|name| {
-                            let mut tool = app_tool(name, self.uri());
-                            if name != launcher {
-                                tool.as_object_mut().unwrap().remove("_meta");
-                            }
-                            tool
-                        })
-                        .collect::<Vec<_>>()
-                };
+                let mut tools = vec![open_tool()];
+                if self.tools.is_some() {
+                    tools.extend(agent_tools());
+                }
                 if !self.ui {
                     for tool in &mut tools {
                         tool.as_object_mut().unwrap().remove("_meta");
                     }
                 } else {
-                    let is_agy = self
-                        .bridge
-                        .as_ref()
-                        .is_some_and(|b| b.host == ANTIGRAVITY_HOST);
+                    let is_agy = self.bridge.host == ANTIGRAVITY_HOST;
                     let entrypoints = ["global", "aux_pane"]
                         .into_iter()
                         .filter(|kind| {
@@ -534,37 +432,35 @@ impl AppServer {
                     tools[0]["_meta"]["com.google.antigravity/ui"]["entrypoints"] =
                         json!(entrypoints);
                     // A side panel tab beside Terminal and Browser, and a page in the sidebar.
-                    if self.bridge.as_ref().is_some_and(|b| b.host == CODEX_HOST) {
+                    if self.bridge.host == CODEX_HOST {
                         tools[0]["title"] = json!("Seamdeck");
                         tools[0]["icons"] = glyph_icons();
                         tools[0]["_meta"]["openai/ui"] =
                             json!({"entrypoints":[{"type":"thread"},{"type":"global"}]});
                     }
-                    if self.bridge.is_some() {
-                        // Only the view calls this; `visibility` keeps it from the model.
-                        tools.push(json!({"name":"seamdeck_rpc",
-                            "description":"Seamdeck view bridge: runs one core command {method, params} for the Seamdeck view. Reads by default; changes only after the user turns write on for this host.",
-                            "inputSchema":{"type":"object","properties":{"method":{"type":"string"},"params":{"type":"object"}},"required":["method"],"additionalProperties":false},
-                            "_meta":{"ui":{"visibility":["app"]}}}));
-                    }
+                    // Only the view calls this; `visibility` keeps it from the model.
+                    tools.push(json!({"name":"seamdeck_rpc",
+                        "description":"Seamdeck view bridge: runs one core command {method, params} for the Seamdeck view. Reads by default; changes only after the user turns write on for this host.",
+                        "inputSchema":{"type":"object","properties":{"method":{"type":"string"},"params":{"type":"object"}},"required":["method"],"additionalProperties":false},
+                        "_meta":{"ui":{"visibility":["app"]}}}));
                 }
                 Ok(json!({"tools":tools}))
             }
             "tools/call" => {
                 let n = p["name"].as_str().unwrap_or("");
                 if n == "seamdeck_rpc" {
-                    return match (&self.bridge, self.ui) {
-                        (Some(bridge), true) => bridge.call(p),
-                        _ => Err((-32602, format!("unknown app tool {n}"))),
+                    return if self.ui {
+                        self.bridge.call(p)
+                    } else {
+                        Err((-32602, format!("unknown app tool {n}")))
                     };
                 }
-                // Unified mode: route agent write/read/gate tools through the shared `Server` so
-                // `current` repo and cache invalidations stay in sync with the open UI panel.
+                let thread = p["_meta"]["threadId"].as_str();
+                // Unified mode: agent tools work on the repository the open panel shows.
                 if let Some(server) = &self.tools
-                    && tools(server.legacy).iter().any(|t| t["name"] == n)
+                    && is_agent_tool(n)
                 {
                     let mut args = p.get("arguments").cloned().unwrap_or(json!({}));
-                    let thread = p["_meta"]["threadId"].as_str();
                     // An empty `cwd` is the same as none: both mean the repository in view.
                     let unnamed = args["cwd"].is_null() || args["cwd"] == "";
                     let root = if args["cwd"].is_string() {
@@ -581,34 +477,12 @@ impl AppServer {
                     {
                         args["cwd"] = json!(r);
                     }
-                    let meta = &p["_meta"];
-                    let session = if n == "seamdeck_record_flow" && args["action"] == "review" {
-                        server.reviewer(meta, &args)
-                    } else {
-                        server.session(meta, &args)
-                    };
-                    return Ok(match server.call(n, &args, session) {
-                        Ok(v) => {
-                            if n.starts_with("seamdeck_record_")
-                                && let Some(r) = root.as_deref()
-                            {
-                                seamdeck_core::insight::invalidate(r);
-                            }
-                            json!({
-                                "content": [{"type": "text", "text": match v["text"].as_str() {
-                                    Some(t) if matches!(n, "seamdeck_map" | "seamdeck_why" | "seamdeck_path" | "seamdeck_arch" | "seamdeck_show" | "seamdeck_refresh") => t.to_owned(),
-                                    _ => body(n, &v),
-                                }}],
-                                "structuredContent": v,
-                                "isError": false,
-                            })
-                        }
-                        Err(m) => {
-                            json!({"content": [{"type": "text", "text": m}], "isError": true})
-                        }
-                    });
+                    return Ok(server.reply(n, &args));
                 }
-                // `arguments` is optional in MCP; the only one these tools take is `cwd`.
+                if n != "seamdeck_open" {
+                    return Err((-32602, format!("unknown app tool {n}")));
+                }
+                // `arguments` is optional in MCP; the only one this tool takes is `cwd`.
                 let args = p.get("arguments").cloned().unwrap_or(json!({}));
                 if !args
                     .as_object()
@@ -616,83 +490,41 @@ impl AppServer {
                 {
                     return Err((-32602, "app tools take only `cwd`".into()));
                 }
-                let thread = p["_meta"]["threadId"].as_str();
-                let launcher = if self.bridge.is_some() {
-                    "seamdeck_open"
-                } else {
-                    "seamdeck_open_insight"
-                };
-                if n == launcher {
-                    let known = if args["cwd"].is_string() {
-                        Some(self.resolve(&args, thread).map_err(|e| (-32602, e))?)
-                    } else {
-                        None
-                    };
-                    let mut text = if self.bridge.is_some() {
-                        "Seamdeck is ready.".to_owned()
-                    } else {
-                        "Seamdeck Insight is ready.".to_owned()
-                    };
-                    if let Some(root) = known {
-                        text = format!("{text} Project: {}", root.display());
-                    }
-                    let mut result = json!({"content":[{"type":"text","text":text}]});
-                    if self.ui {
-                        result["_meta"] = json!({"ui":{"resourceUri":self.uri()}});
-                    }
-                    return Ok(result);
+                let mut text = "Seamdeck is ready.".to_owned();
+                if args["cwd"].is_string() {
+                    let root = self.resolve(&args, thread).map_err(|e| (-32602, e))?;
+                    text = format!("{text} Project: {}", root.display());
                 }
-                if self.bridge.is_some() {
-                    return Err((-32602, format!("unknown app tool {n}")));
+                let mut result = json!({"content":[{"type":"text","text":text}]});
+                if self.ui {
+                    result["_meta"] = json!({"ui":{"resourceUri":APP_URI}});
                 }
-                let reader = match n {
-                    "seamdeck_map" | "seamdeck_context" => {
-                        let root = self.resolve(&args, thread).map_err(|e| (-32602, e))?;
-                        seamdeck_core::scoped::Project::open(&root).map_err(|e| (-32602, e))?
-                    }
-                    _ => return Err((-32602, format!("unknown app tool {n}"))),
-                };
-                let text = if n == "seamdeck_map" {
-                    reader.map()
-                } else {
-                    reader.context()
-                }
-                .map_err(|e| (-32602, e))?;
-                Ok(json!({"content":[{"type":"text","text":text}],"isError":false}))
+                Ok(result)
             }
             // A no-step entry for the host's `/` menu; it only asks the agent to call `seamdeck_open`.
-            "prompts/list" if self.bridge.is_some() => {
+            "prompts/list" => {
                 let mut prompts = vec![json!({
                     "name":"seamdeck","title":"Open Seamdeck",
                     "description":"Open Seamdeck: work boards, merge requests and Insight.",
                     "arguments":[{"name":"cwd","description":"Absolute path of the repository","required":false}],
                 })];
-                if let Some(server) = &self.tools {
-                    prompts.push(ship_prompt(server.legacy));
+                if self.tools.is_some() {
+                    prompts.push(ship_prompt());
                 }
                 Ok(json!({"prompts":prompts}))
             }
-            "prompts/get"
-                if self.bridge.is_some()
-                    && p["name"] == "seamdeck_ship"
-                    && self.tools.is_some() =>
-            {
+            "prompts/get" if p["name"] == "seamdeck_ship" && self.tools.is_some() => {
                 let args = p.get("arguments").cloned().unwrap_or(json!({}));
                 let root = self
                     .resolve(&args, p["_meta"]["threadId"].as_str())
                     .map_err(|m| (-32602, m))?;
-                let text = ship_text(
-                    &root,
-                    &args,
-                    self.tools.as_ref().is_some_and(|server| server.legacy),
-                )
-                .map_err(|e| (-32602, e))?;
+                let text = ship_text(&root, &args).map_err(|e| (-32602, e))?;
                 Ok(json!({
                     "description": "Read the issue, verify the work, and capture one lesson if warranted.",
                     "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
                 }))
             }
-            "prompts/get" if self.bridge.is_some() && p["name"] == "seamdeck" => {
+            "prompts/get" if p["name"] == "seamdeck" => {
                 let how = match p["arguments"]["cwd"].as_str().filter(|c| !c.is_empty()) {
                     Some(c) => format!("with cwd `{c}`"),
                     None => "with `cwd` set to the repository you are working in".to_owned(),
@@ -703,28 +535,23 @@ impl AppServer {
                 )
             }
             "resources/list" if self.ui => Ok(
-                json!({"resources":[{"uri":self.uri(),"name":"Seamdeck","mimeType":"text/html;profile=mcp-app"}]}),
+                json!({"resources":[{"uri":APP_URI,"name":"Seamdeck","mimeType":"text/html;profile=mcp-app"}]}),
             ),
             "resources/read" if self.ui => {
-                if p["uri"] != self.uri() {
+                if p["uri"] != APP_URI {
                     return Err((-32602, "unknown resource".into()));
                 }
                 let html = self.html.read_fresh();
-                let mut page = json!({"uri":self.uri(),"mimeType":"text/html;profile=mcp-app","text":html.as_str()});
+                let mut page = json!({"uri":APP_URI,"mimeType":"text/html;profile=mcp-app","text":html.as_str()});
                 // The page copies text for the user (Copy, Ship with agent); a host that honours the
                 // permission lets the frame use the clipboard directly, others use `os.copy`.
-                let mut ui = serde_json::Map::new();
-                if self.bridge.is_some() {
-                    ui.insert("permissions".into(), json!({"clipboardWrite":{}}));
-                }
+                let mut ui = json!({"permissions":{"clipboardWrite":{}}});
                 // Claude opens a view in its side panel, beside the chat, when asked (an extension of
                 // `_meta.ui` other hosts ignore); a whole app needs more room than a chat bubble.
-                if self.bridge.as_ref().is_some_and(|b| b.host == CLAUDE_HOST) {
-                    ui.insert("preferredDisplayMode".into(), json!("fullscreen"));
+                if self.bridge.host == CLAUDE_HOST {
+                    ui["preferredDisplayMode"] = json!("fullscreen");
                 }
-                if !ui.is_empty() {
-                    page["_meta"] = json!({"ui":ui});
-                }
+                page["_meta"] = json!({"ui":ui});
                 Ok(json!({"contents":[page]}))
             }
             _ => Err((-32601, format!("method not found: {method}"))),
@@ -740,13 +567,16 @@ mod app_tests {
         let d = tempfile::tempdir().unwrap();
         // macOS temp dirs sit behind the `/var` symlink, which the project path must not cross.
         let root = d.path().canonicalize().unwrap();
-        let i = root.join("docs/insights");
-        std::fs::create_dir_all(&i).unwrap();
-        std::fs::write(i.join("base.json"),r#"{"version":1,"name":"t","roots":{"source":[],"tests":[],"docs":[]},"ignore":[],"totals":{"files":0,"source":0,"tests":0,"docs":0,"lines":0,"languages":[]},"modules":[],"docs":[],"topics":[]}"#).unwrap();
         let h = root.join("ui.html");
         std::fs::write(&h, "trusted-ui").unwrap();
-        let s = AppServer::open(Some(&root), &h).unwrap();
-        (d, s)
+        let s = AppServer::open(Some(&root), &h, "test", settings(&root)).unwrap();
+        (d, s.with_tools(root))
+    }
+    fn settings(root: &Path) -> seamdeck_core::rpc::Settings {
+        seamdeck_core::rpc::Settings {
+            config_path: root.join("work.json"),
+            audit_path: Some(root.join("audit.jsonl")),
+        }
     }
     fn request(s: &mut AppServer, id: u64, method: &str, params: Value) -> Value {
         let line = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string();
@@ -772,107 +602,71 @@ mod app_tests {
         assert!(init["result"]["capabilities"]["resources"].is_null());
         assert!(init["result"]["capabilities"]["extensions"].is_null());
         let tools = request(&mut s, 2, "tools/list", json!({}));
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 3);
-        assert!(tools["result"]["tools"][0]["_meta"].is_null());
+        let tools = tools["result"]["tools"].as_array().unwrap();
+        assert!(tools.iter().all(|t| t["name"] != "seamdeck_rpc"));
+        assert!(tools.iter().all(|t| t["_meta"].is_null()));
         let call = request(
             &mut s,
             3,
             "tools/call",
-            json!({"name":"seamdeck_open_insight","arguments":{}}),
+            json!({"name":"seamdeck_open","arguments":{}}),
         );
-        assert_eq!(
-            call["result"]["content"][0]["text"],
-            "Seamdeck Insight is ready."
-        );
+        assert_eq!(call["result"]["content"][0]["text"], "Seamdeck is ready.");
         assert!(call["result"]["_meta"].is_null());
-        let map = request(
-            &mut s,
-            4,
-            "tools/call",
-            json!({"name":"seamdeck_map","arguments":{}}),
-        );
-        assert!(
-            map["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("Project: t")
-        );
-        let context = request(
-            &mut s,
-            5,
-            "tools/call",
-            json!({"name":"seamdeck_context","arguments":{}}),
-        );
-        assert_eq!(context["result"]["content"][0]["text"], "Insight context\n");
     }
 
     fn call_tool(s: &mut AppServer, name: &str, args: Value) -> Value {
         request(s, 9, "tools/call", json!({"name":name,"arguments":args}))
     }
 
-    /// A second repository with a map, inside a `.git` work tree, for the `cwd` tests.
+    /// A second repository, for the `cwd` tests.
     fn second_repo() -> (tempfile::TempDir, PathBuf) {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().canonicalize().unwrap();
         std::fs::create_dir_all(root.join(".git")).unwrap();
-        std::fs::create_dir_all(root.join("docs/insights")).unwrap();
         std::fs::create_dir_all(root.join("src/deep")).unwrap();
-        std::fs::write(root.join("docs/insights/base.json"), r#"{"version":1,"name":"other","roots":{"source":[],"tests":[],"docs":[]},"ignore":[],"totals":{"files":0,"source":0,"tests":0,"docs":0,"lines":0,"languages":[]},"modules":[],"docs":[],"topics":[]}"#).unwrap();
+        std::fs::write(root.join("src/other.ts"), "export {};\n").unwrap();
         (d, root)
+    }
+
+    fn current(s: &AppServer) -> Option<PathBuf> {
+        s.current.lock().unwrap().clone()
     }
 
     #[test]
     fn cwd_picks_the_repository_from_any_folder_inside_it_and_sticks() {
         let (_d, mut s) = fixture();
         let (_o, other) = second_repo();
-        let sub = other.join("src/deep");
-        let opened = call_tool(&mut s, "seamdeck_open_insight", json!({"cwd": sub}));
+        let opened = call_tool(
+            &mut s,
+            "seamdeck_open",
+            json!({"cwd": other.join("src/deep")}),
+        );
         let text = opened["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains(other.to_str().unwrap()), "{text}");
-        // No cwd afterwards: the repository the agent last named.
-        let map = call_tool(&mut s, "seamdeck_map", json!({}));
+        assert_eq!(current(&s), Some(other));
+        // No cwd afterwards: an agent tool reads the repository the agent last named.
+        let map = call_tool(&mut s, "seamdeck_map", json!({"module": "."}));
         let text = map["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("Project: other"), "{text}");
-        // An explicit cwd on a read tool switches again.
-        let back = call_tool(&mut s, "seamdeck_map", json!({"cwd": other}));
-        assert_eq!(back["result"]["isError"], false);
+        assert!(text.contains("src/other.ts"), "{text}");
     }
 
     #[test]
     fn cwd_is_checked_and_a_bad_one_changes_nothing() {
-        let (d, mut s) = fixture();
+        let (_d, mut s) = fixture();
+        let before = current(&s);
         let (_o, other) = second_repo();
         let plain = tempfile::tempdir().unwrap();
-        let bad = [
+        for args in [
             json!({"cwd": "relative/path"}),
             json!({"cwd": "/nonexistent/seamdeck"}),
             json!({"cwd": plain.path().canonicalize().unwrap()}),
             json!({"cwd": other, "extra": 1}),
-        ];
-        for args in bad {
-            let r = call_tool(&mut s, "seamdeck_map", args.clone());
+        ] {
+            let r = call_tool(&mut s, "seamdeck_open", args.clone());
             assert!(r["error"]["message"].is_string(), "{args} gave {r}");
         }
-        let map = call_tool(&mut s, "seamdeck_map", json!({}));
-        let text = map["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(
-            text.contains("Project: t"),
-            "still the --project one: {text}"
-        );
-        drop(d);
-    }
-
-    #[test]
-    fn without_any_project_a_read_tool_says_to_pass_cwd() {
-        let d = tempfile::tempdir().unwrap();
-        let html = d.path().canonicalize().unwrap().join("ui.html");
-        std::fs::write(&html, "x").unwrap();
-        let mut s = AppServer::open(None, &html).unwrap();
-        let r = call_tool(&mut s, "seamdeck_map", json!({}));
-        assert!(
-            r["error"]["message"].as_str().unwrap().contains("cwd"),
-            "{r}"
-        );
+        assert_eq!(current(&s), before);
     }
 
     #[test]
@@ -898,7 +692,7 @@ mod app_tests {
                 &mut s,
                 4,
                 "resources/read",
-                json!({"uri":"ui://seamdeck/insight.html"})
+                json!({"uri":"ui://seamdeck/app.html"})
             )["error"]
                 .is_object()
         );
@@ -923,18 +717,18 @@ mod app_tests {
         let tools = request(&mut s, 2, "tools/list", json!({}));
         assert_eq!(
             tools["result"]["tools"][0]["_meta"]["ui"]["resourceUri"],
-            "ui://seamdeck/insight.html"
+            "ui://seamdeck/app.html"
         );
         let listed = request(&mut s, 3, "resources/list", json!({}));
         assert_eq!(
             listed["result"]["resources"][0]["uri"],
-            "ui://seamdeck/insight.html"
+            "ui://seamdeck/app.html"
         );
         let read = request(
             &mut s,
             4,
             "resources/read",
-            json!({"uri":"ui://seamdeck/insight.html"}),
+            json!({"uri":"ui://seamdeck/app.html"}),
         );
         assert_eq!(read["result"]["contents"][0]["text"], "trusted-ui");
         assert!(
@@ -967,24 +761,24 @@ mod app_tests {
                 .unwrap()
                 .iter()
                 .skip(1)
-                .all(|tool| tool["_meta"].is_null())
+                .all(|tool| tool["_meta"]["ui"]["resourceUri"].is_null())
         );
         let call = request(
             &mut s,
             3,
             "tools/call",
-            json!({"name":"seamdeck_open_insight","arguments":{}}),
+            json!({"name":"seamdeck_open","arguments":{}}),
         );
         assert_eq!(
             call["result"]["_meta"]["ui"]["resourceUri"],
-            "ui://seamdeck/insight.html"
+            "ui://seamdeck/app.html"
         );
         assert_eq!(
             request(
                 &mut s,
                 4,
                 "resources/read",
-                json!({"uri":"ui://seamdeck/insight.html"})
+                json!({"uri":"ui://seamdeck/app.html"})
             )["result"]["contents"][0]["text"],
             "trusted-ui"
         );
@@ -994,13 +788,9 @@ mod app_tests {
     fn codex_gets_side_panel_entrypoints_and_each_thread_its_own_project() {
         let (d, _) = fixture();
         let root = d.path().canonicalize().unwrap();
-        let settings = seamdeck_core::rpc::Settings {
-            config_path: root.join("work.json"),
-            audit_path: Some(root.join("audit.jsonl")),
-        };
-        let mut s = AppServer::open_full(None, &root.join("ui.html"), "codex", settings).unwrap();
+        let mut s = AppServer::open(None, &root.join("ui.html"), "codex", settings(&root)).unwrap();
         let codex = root.join("codex");
-        s.bridge.as_mut().unwrap().codex = Some(codex.clone());
+        s.bridge.codex = Some(codex.clone());
         let day = codex.join("sessions/2026/12/23");
         std::fs::create_dir_all(&day).unwrap();
         for thread in ["a", "b"] {
@@ -1086,7 +876,7 @@ mod app_tests {
                 .unwrap()
                 .iter()
                 .skip(1)
-                .all(|tool| tool["_meta"].is_null())
+                .all(|tool| tool["_meta"]["ui"]["resourceUri"].is_null())
         );
     }
 }
@@ -1100,73 +890,17 @@ const INSTRUCTIONS: &str = "Use seamdeck_arch to orient across modules and seamd
 pub struct Server {
     /// Where the server was started; tools without `cwd` use it.
     start: PathBuf,
-    legacy: bool,
     write_host: Option<String>,
     settings_path: Option<PathBuf>,
-    /// `clientInfo.name` from `initialize`, written as `by.harness`.
-    harness: Option<String>,
-    /// Reads one environment variable; [`Server::new`] reads none.
-    env: fn(&str) -> Option<String>,
 }
 
 impl Server {
     pub fn new(start: PathBuf) -> Self {
         Self {
             start,
-            legacy: false,
             write_host: None,
             settings_path: None,
-            harness: None,
-            env: |_| None,
         }
-    }
-
-    #[doc(hidden)]
-    pub fn legacy(start: PathBuf) -> Self {
-        Self {
-            legacy: true,
-            ..Self::new(start)
-        }
-    }
-
-    /// Let the server read the session id its host puts in the environment.
-    pub fn with_env(mut self, env: fn(&str) -> Option<String>) -> Self {
-        self.env = env;
-        self
-    }
-
-    /// The session making this call. What the host says wins over what the agent says. The
-    /// variable is picked by harness, because an agent started inside another one inherits both.
-    fn session(&self, meta: &Value, args: &Value) -> Option<String> {
-        let harness = self.harness.as_deref().unwrap_or("").to_lowercase();
-        let from_env = [
-            ("codex", "CODEX_THREAD_ID"),
-            ("claude", "CLAUDE_CODE_SESSION_ID"),
-        ]
-        .into_iter()
-        .find(|(name, _)| harness.contains(name))
-        .and_then(|(_, var)| (self.env)(var));
-        [
-            meta["threadId"].as_str().map(str::to_owned),
-            from_env,
-            args["session"].as_str().map(str::to_owned),
-        ]
-        .into_iter()
-        .flatten()
-        .map(|s| s.trim().to_owned())
-        .find(|s| !s.is_empty())
-    }
-
-    /// The session a review counts for. Codex gives a subagent its own thread, so what it says is
-    /// ignored there. Other hosts share one session between an agent and its subagents: the
-    /// subagent names itself, and the stored `<session>/<name>` shows that this was declared.
-    fn reviewer(&self, meta: &Value, args: &Value) -> Option<String> {
-        let session = self.session(meta, args)?;
-        let name = args["subagent"].as_str().unwrap_or("").trim();
-        if meta["threadId"].is_string() || name.is_empty() {
-            return Some(session);
-        }
-        Some(format!("{session}/{name}"))
     }
 
     /// Serve until stdin closes. Each line is one JSON-RPC message.
@@ -1210,47 +944,24 @@ impl Server {
                     .iter()
                     .find(|v| **v == asked)
                     .unwrap_or(&PROTOCOL_VERSIONS[0]);
-                self.harness = params["clientInfo"]["name"]
-                    .as_str()
-                    .map(|s| s.trim().to_owned())
-                    .filter(|s| !s.is_empty());
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}},
                     "serverInfo": {"name": "seamdeck", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": format!("{INSTRUCTIONS}\n\n{}", language::WRITING_RULES),
+                    "instructions": INSTRUCTIONS,
                 }))
             }
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tools(self.legacy)})),
+            "tools/list" => Ok(json!({"tools": agent_tools()})),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("");
-                let args = params.get("arguments").cloned().unwrap_or(json!({}));
-                if !tools(self.legacy).iter().any(|t| t["name"] == name) {
+                if !is_agent_tool(name) {
                     return Err((-32602, format!("unknown tool {name}")));
                 }
-                let meta = &params["_meta"];
-                let session = if name == "seamdeck_record_flow" && args["action"] == "review" {
-                    self.reviewer(meta, &args)
-                } else {
-                    self.session(meta, &args)
-                };
-                Ok(match self.call(name, &args, session) {
-                    Ok(v) => json!({
-                        // The map is text made to be read as is: JSON around it only costs tokens.
-                        "content": [{"type": "text", "text": match v["text"].as_str() {
-                            Some(t) if matches!(name, "seamdeck_map" | "seamdeck_why" | "seamdeck_path" | "seamdeck_arch" | "seamdeck_show" | "seamdeck_refresh") => t.to_owned(),
-                            _ => body(name, &v),
-                        }}],
-                        "structuredContent": v,
-                        "isError": false,
-                    }),
-                    Err(m) => {
-                        json!({"content": [{"type": "text", "text": m}], "isError": true})
-                    }
-                })
+                let args = params.get("arguments").cloned().unwrap_or(json!({}));
+                Ok(self.reply(name, &args))
             }
-            "prompts/list" => Ok(json!({"prompts": [ship_prompt(self.legacy)]})),
+            "prompts/list" => Ok(json!({"prompts": [ship_prompt()]})),
             "prompts/get" => {
                 let name = params["name"].as_str().unwrap_or("");
                 if name != "seamdeck_ship" {
@@ -1258,7 +969,7 @@ impl Server {
                 }
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
                 let project = self.project(&args).map_err(|m| (-32602, m))?;
-                let text = ship_text(&project, &args, self.legacy).map_err(|e| (-32602, e))?;
+                let text = ship_text(&project, &args).map_err(|e| (-32602, e))?;
                 Ok(json!({
                     "description": "Read the issue, verify the work, and capture one lesson if warranted.",
                     "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
@@ -1268,214 +979,70 @@ impl Server {
         }
     }
 
-    /// Run one tool. Errors are tool errors (`isError: true`), so the agent can read and fix them.
-    fn call(&self, name: &str, args: &Value, session: Option<String>) -> Result<Value, String> {
-        let project = self.project(args)?;
-        let text = |k: &str| args[k].as_str().map(str::to_owned);
-        let list = |k: &str| -> Vec<String> {
-            args[k]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        };
-        let by = Actor {
-            kind: ActorKind::Agent,
-            name: text("agent"),
-            harness: self.harness.clone(),
-            session,
-        };
-        let need = |k: &str| {
-            text(k)
-                .filter(|s| !s.trim().is_empty())
-                .ok_or(format!("`{k}` is required"))
-        };
-        if name == "seamdeck_show" {
-            let entry = seamdeck_core::compound::show(&project, &need("id")?)?;
-            return Ok(json!({"text":seamdeck_core::compound::detail(&entry)}));
-        }
-        if name == "seamdeck_refresh" {
-            let entries = seamdeck_core::compound::refresh(&project)?;
-            return Ok(json!({"text":seamdeck_core::compound::refresh_summary(&entries)}));
-        }
-        let method = match name {
-            "seamdeck_why" => Some("compound.why"),
-            "seamdeck_path" => Some("compound.path"),
-            "seamdeck_arch" => Some("compound.arch"),
-            "seamdeck_record" => Some("compound.record"),
-            _ => None,
-        };
-        if let Some(method) = method {
-            if method == "compound.record" {
-                let host = self.write_host.as_deref().unwrap_or("mcp");
-                let path = self
-                    .settings_path
-                    .clone()
-                    .or_else(seamdeck_core::work::config::default_path)
-                    .ok_or("could not locate host settings")?;
-                if !seamdeck_core::work::config::load(&path)?.host(host).write {
-                    return Err(
-                        "this host may not record Compound entries; enable writes in Settings"
-                            .into(),
-                    );
-                }
-            }
-            let value = seamdeck_core::rpc::compound_call(&project, method, args)?;
-            if matches!(method, "compound.why" | "compound.path" | "compound.arch") {
-                return Ok(json!({"text":value["text"]}));
-            }
-            return Ok(value);
-        }
-        let out = match name {
-            "seamdeck_context" => context::context(
-                &project,
-                &Selector {
-                    topic: text("topic"),
-                    reference: text("ref"),
-                    branch: text("branch"),
-                },
-            )
-            .and_then(|mut out| {
-                context::add_language_and_related(
-                    &project,
-                    &mut out,
-                    list("files"),
-                    language::saved(),
-                )?;
-                Ok(out)
+    /// The MCP result of one tool. Errors are tool errors (`isError: true`), so the agent can read
+    /// and fix them.
+    fn reply(&self, name: &str, args: &Value) -> Value {
+        match self.call(name, args) {
+            Ok(v) => json!({
+                // Text made to be read as is: JSON around it only costs tokens.
+                "content": [{"type": "text", "text": match v["text"].as_str() {
+                    Some(t) => t.to_owned(),
+                    None => serde_json::to_string_pretty(&v).unwrap_or_default(),
+                }}],
+                "structuredContent": v,
+                "isError": false,
             }),
-            "seamdeck_record_affect" => context::record_affect(
-                &project,
-                &need("topic")?,
-                &need("decision")?,
-                Affect {
-                    place: need("place")?,
-                    status: serde_json::from_value(json!(need("status")?))
-                        .map_err(|_| "status must be synced, todo or not_affected")?,
-                    paths: Some(list("paths")).filter(|p| !p.is_empty()),
-                    check: text("check").filter(|s| !s.is_empty()),
-                    reason: text("reason").filter(|s| !s.is_empty()),
-                },
-            ),
-            "seamdeck_record_decision" => context::record_decision(
-                &project,
-                &need("topic")?,
-                NewDecision {
-                    decision: need("decision")?,
-                    why: need("why")?,
-                    sources: list("sources"),
-                    supersedes: text("supersedes").filter(|s| !s.is_empty()),
-                    by,
-                    quote: text("quote").filter(|s| !s.trim().is_empty()),
-                    affects: match args.get("affects") {
-                        None => None,
-                        Some(v) => Some(
-                            serde_json::from_value(v.clone())
-                                .map_err(|e| format!("affects: {e}"))?,
-                        ),
-                    },
-                },
-            ),
-            "seamdeck_record_check" => {
-                let status = match need("status")?.as_str() {
-                    "pass" => Status::Pass,
-                    "fail" => Status::Fail,
-                    "not_verified" => Status::NotVerified,
-                    s => {
-                        return Err(format!(
-                            "status must be pass, fail or not_verified, not {s}"
-                        ));
-                    }
-                };
-                context::record_check(
-                    &project,
-                    &need("topic")?,
-                    CheckUpdate {
-                        id: need("id")?,
-                        status,
-                        evidence: list("evidence"),
-                        commit: text("commit").filter(|s| !s.is_empty()),
-                        checked_at: text("checked_at").filter(|s| !s.is_empty()),
-                        by,
-                    },
-                )
+            Err(m) => json!({"content": [{"type": "text", "text": m}], "isError": true}),
+        }
+    }
+
+    fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+        let project = self.project(args)?;
+        let method = match name {
+            "seamdeck_show" => {
+                let id = args["id"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or("`id` is required")?;
+                let entry = compound::show(&project, id)?;
+                return Ok(json!({"text":compound::detail(&entry)}));
             }
-            "seamdeck_record_open_item" => {
-                let change = match need("action")?.as_str() {
-                    "add" => OpenItemChange::Add {
-                        kind: match need("kind")?.as_str() {
-                            "question" => OpenItemKind::Question,
-                            "assumption" => OpenItemKind::Assumption,
-                            "blocker" => OpenItemKind::Blocker,
-                            "risk" => OpenItemKind::Risk,
-                            s => {
-                                return Err(format!(
-                                    "kind must be question, assumption, blocker or risk, not {s}"
-                                ));
-                            }
-                        },
-                        text: need("text")?,
-                        owner: need("owner")?,
-                        blocks: list("blocks"),
-                    },
-                    "resolve" => OpenItemChange::Resolve {
-                        id: need("id")?,
-                        resolution: need("resolution")?,
-                        decision: match text("decision").filter(|s| !s.trim().is_empty()) {
-                            None => None,
-                            Some(decision) => Some(NewDecision {
-                                decision,
-                                why: need("why")?,
-                                sources: list("sources"),
-                                supersedes: None,
-                                by,
-                                quote: text("quote").filter(|s| !s.trim().is_empty()),
-                                affects: None,
-                            }),
-                        },
-                    },
-                    s => return Err(format!("action must be add or resolve, not {s}")),
-                };
-                context::record_open_item(&project, &need("topic")?, change)
+            "seamdeck_refresh" => {
+                let entries = compound::refresh(&project)?;
+                return Ok(json!({"text":compound::refresh_summary(&entries)}));
             }
-            "seamdeck_record_flow" => flow::record(
-                &project,
-                &need("topic")?,
-                serde_json::from_value(args.clone()).map_err(|e| format!("arguments: {e}"))?,
-                ApprovalVia::Quote,
-                by,
-            ),
-            "seamdeck_gate" => gate::gate(
-                &project,
-                &gate::Request {
-                    selector: Selector {
-                        topic: text("topic"),
-                        reference: text("ref"),
-                        branch: text("branch"),
-                    },
-                    base: text("base").filter(|s| !s.is_empty()),
-                    mode: Mode::parse(text("mode").as_deref().unwrap_or("full"))
-                        .ok_or("mode must be lite or full")?,
-                    ignore: list("ignore"),
-                    description: text("description"),
-                    files: None,
-                },
-            ),
             "seamdeck_map" => {
-                let base = codemap::scan_current(&project);
-                let body = match text("module").filter(|m| !m.is_empty()) {
-                    Some(m) => codemap::render_module(&project, &base, &m)?,
+                let base = codemap::scan(&project);
+                let body = match args["module"].as_str().filter(|m| !m.is_empty()) {
+                    Some(m) => codemap::render_module(&project, &base, m)?,
                     None => codemap::render_compact(&base),
                 };
                 return Ok(
-                    json!({"text":seamdeck_core::compound::bounded(body.lines().map(|line|format!("{line}\n"))), "base":null}),
+                    json!({"text":compound::bounded(body.lines().map(|line|format!("{line}\n")))}),
                 );
             }
+            "seamdeck_why" => "compound.why",
+            "seamdeck_path" => "compound.path",
+            "seamdeck_arch" => "compound.arch",
+            "seamdeck_record" => "compound.record",
             _ => return Err(format!("unknown tool {name}")),
         };
-        out.map_err(|e| e.to_string())
+        if method == "compound.record" {
+            let host = self.write_host.as_deref().unwrap_or("mcp");
+            let path = self
+                .settings_path
+                .clone()
+                .or_else(seamdeck_core::work::config::default_path)
+                .ok_or("could not locate host settings")?;
+            if !seamdeck_core::work::config::load(&path)?.host(host).write {
+                return Err(
+                    "this host may not record Compound entries; enable writes in Settings".into(),
+                );
+            }
+            return seamdeck_core::rpc::compound_call(&project, method, args);
+        }
+        let value = seamdeck_core::rpc::compound_call(&project, method, args)?;
+        Ok(json!({"text":value["text"]}))
     }
 
     /// `cwd` (absolute) or the start directory, lifted to its git top level.
@@ -1492,39 +1059,16 @@ impl Server {
     }
 }
 
-/// A tool result as the agent reads it. A context has a size budget, so it goes without
-/// indentation: the text sent is the text measured.
-fn body(tool: &str, v: &Value) -> String {
-    if tool == "seamdeck_context" {
-        v.to_string()
-    } else {
-        pretty(v)
-    }
-}
-
-fn pretty(v: &Value) -> String {
-    serde_json::to_string_pretty(v).unwrap_or_default()
-}
-
 fn error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-fn tools(legacy: bool) -> Vec<Value> {
-    const OLD: &[&str] = &[
-        "seamdeck_context",
-        "seamdeck_record_decision",
-        "seamdeck_record_affect",
-        "seamdeck_record_check",
-        "seamdeck_record_open_item",
-        "seamdeck_record_flow",
-        "seamdeck_gate",
-    ];
+fn is_agent_tool(name: &str) -> bool {
+    agent_tools().iter().any(|t| t["name"] == name)
+}
+
+fn agent_tools() -> Vec<Value> {
     let cwd = json!({"type": "string", "description": "Absolute path of the repository (any folder inside it). Defaults to where the server was started."});
-    let topic = json!({"type": "string", "description": "Topic id (e.g. RL) or its folder name under docs/insights/."});
-    let session = json!({"type": "string", "description": "Your session id. Used only when the host does not send one itself."});
-    let agent =
-        json!({"type": "string", "description": "Your name or model, shown as the author."});
     let input = |properties: Value, required: &[&str]| json!({"type":"object","properties":properties,"required":required,"additionalProperties":false});
     let text = json!({"type":"string"});
     let tool = |name, description, input_schema, readonly| {
@@ -1580,176 +1124,36 @@ fn tools(legacy: bool) -> Vec<Value> {
             false,
         ),
         json!({
-            "name": "seamdeck_context",
-            "title": "Topic context",
-            "description": "Context of the work you are on, from docs/insights/ in the repo: brief, decisions in force (replaced ones left out), open items, check status and which checks need a new look since their commit. Every line carries its source. With no topic/ref/branch, the current git branch is matched to a topic (feat/12-x matches a ref ending in #12 or !12). Returns topic: null with the reason and the available topics when nothing or several match.",
-            "inputSchema": {"type": "object", "properties": {
-                "cwd": cwd,
-                "topic": topic,
-                "ref": {"type": "string", "description": "Tracker reference exactly as in the topic's refs, e.g. app#12 or app!40."},
-                "branch": {"type": "string", "description": "Branch to match instead of the current one."},
-                "files": {"type": "array", "items": {"type": "string"}, "description": "Repo-relative files you plan to touch; other topics' decisions about them are returned. Default: what the branch already changed."},
-            }, "additionalProperties": false},
-            "annotations": {"readOnlyHint": true, "openWorldHint": false},
-        }),
-        json!({
-            "name": "seamdeck_record_decision",
-            "title": "Record a decision",
-            "description": "Append a decision the user (or the team) settled to the topic, with why and where it was said. Decisions are append-only: to change one, record a new one with supersedes set to the old id. The file is validated before it is written; on error nothing changes. Not for user preferences or working style.",
-            "inputSchema": {"type": "object", "properties": {
-                "cwd": cwd, "topic": topic,
-                "decision": {"type": "string", "description": "The decision, one sentence, in the topic's language (seamdeck_context gives the writing rules)."},
-                "why": {"type": "string", "description": "The reason given."},
-                "quote": {"type": "string", "description": "The exact words of the person who decided, when there is no link."},
-                "affects": {"type": "array", "description": "Every other place this decision touches, after searching all readers and writers of the same data or component. [] when there is none.", "items": {"type": "object", "properties": {"place": {"type": "string"}, "status": {"type": "string", "enum": ["synced", "todo", "not_affected"]}, "paths": {"type": "array", "items": {"type": "string"}}, "check": {"type": "string"}, "reason": {"type": "string"}}, "required": ["place", "status"], "additionalProperties": false}},
-                "sources": {"type": "array", "items": {"type": "string"}, "description": "Links to where it was decided (tracker comment, chat, doc)."},
-                "supersedes": {"type": "string", "description": "Id of the decision this one replaces, e.g. D-02."},
-                "agent": agent, "session": session,
-            }, "required": ["topic", "decision", "why"], "additionalProperties": false},
-            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
-        }),
-        json!({
-            "name": "seamdeck_record_affect",
-            "title": "Record a place a decision affects",
-            "description": "Add a place a decision touches, or update the one with the same name. status synced needs the check that proves it, not_affected needs a reason, todo blocks the gate until it is done.",
-            "inputSchema": {"type": "object", "properties": {
-                "cwd": cwd, "topic": topic,
-                "decision": {"type": "string", "description": "Decision id, e.g. D-02."},
-                "place": {"type": "string", "description": "The screen, module or consumer, in the topic's language."},
-                "status": {"type": "string", "enum": ["synced", "todo", "not_affected"]},
-                "paths": {"type": "array", "items": {"type": "string"}, "description": "Repo-relative globs of the place."},
-                "check": {"type": "string", "description": "synced: the check id."},
-                "reason": {"type": "string", "description": "not_affected: why."},
-            }, "required": ["topic", "decision", "place", "status"], "additionalProperties": false},
-            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
-        }),
-        json!({
-            "name": "seamdeck_record_check",
-            "title": "Record a check verdict",
-            "description": "Set your verdict on one check (CHK-<TOPIC>-NN) after you verified it. pass and fail need at least one http(s) evidence link and the commit you checked; not_verified clears the old verdict. A check blocked by an open item cannot pass. This is the self verdict; QC confirmation is never written here.",
-            "inputSchema": {"type": "object", "properties": {
-                "cwd": cwd, "topic": topic,
-                "id": {"type": "string", "description": "Check id, e.g. CHK-RL-04."},
-                "status": {"type": "string", "enum": ["pass", "fail", "not_verified"]},
-                "evidence": {"type": "array", "items": {"type": "string"}, "description": "http(s) links: CI job, screenshot, log."},
-                "commit": {"type": "string", "description": "Commit id the check was run against (git rev-parse HEAD)."},
-                "checked_at": {"type": "string", "description": "RFC 3339 time; defaults to now."},
-                "agent": agent, "session": session,
-            }, "required": ["topic", "id", "status"], "additionalProperties": false},
-            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
-        }),
-        json!({
-            "name": "seamdeck_record_open_item",
-            "title": "Record or resolve an open item",
-            "description": "Record what only a person can settle instead of guessing: a question, an assumption you made, a blocker, or a risk, with who can answer it (owner). A blocker lists the checks it blocks; those stay not_verified until it is resolved. action add gives the next OI-NN; action resolve closes one with its resolution, and when the answer is a choice pass decision and why to record it as a decision in the same write. The file is validated before it is written; on error nothing changes.",
-            "inputSchema": {"type": "object", "properties": {
-                "cwd": cwd, "topic": topic,
-                "action": {"type": "string", "enum": ["add", "resolve"]},
-                "kind": {"type": "string", "enum": ["question", "assumption", "blocker", "risk"], "description": "add: what it is."},
-                "text": {"type": "string", "description": "add: the question or statement, one or two sentences."},
-                "owner": {"type": "string", "description": "add: who can answer, e.g. BE, BA, QC, PO or a name."},
-                "blocks": {"type": "array", "items": {"type": "string"}, "description": "add: check ids this blocks, e.g. CHK-RL-04."},
-                "id": {"type": "string", "description": "resolve: open item id, e.g. OI-03."},
-                "resolution": {"type": "string", "description": "resolve: the answer."},
-                "decision": {"type": "string", "description": "resolve: when the answer is a choice, the decision to record (BR-N06)."},
-                "why": {"type": "string", "description": "resolve: why, required with decision."},
-                "sources": {"type": "array", "items": {"type": "string"}, "description": "resolve: links to where it was answered."},
-                "agent": agent, "session": session,
-            }, "required": ["topic", "action"], "additionalProperties": false},
-            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
-        }),
-        json!({
-            "name": "seamdeck_record_flow",
-            "title": "Record a project flow step",
-            "description": "Move a topic through its flow (spec, plan, build, verify, review, release). seamdeck_context returns `flow` with the current step, whose turn it is and what is missing. action level: start the flow; standard, or full for a new direction or several modules (any change to how permissions, sign-in, money or stored data behave is at least standard; small and easy to undo work needs no topic). action plan: full only. action approve: only after you showed the user the content and they said yes, with their exact words in quote; never approve for them. action review: recorded by the reviewer itself, a fresh subagent or session that built nothing here; changes lists the findings, the builder fixes them, then another fresh subagent reviews. action release: where the result was delivered. Quotes and findings are public if the repository is. On error nothing changes.",
-            "inputSchema": {"type": "object", "properties": {
-                "cwd": cwd, "topic": topic,
-                "action": {"type": "string", "enum": ["level", "plan", "approve", "review", "release"]},
-                "level": {"type": "string", "enum": ["standard", "full"]},
-                "reason": {"type": "string", "description": "level: one sentence, why this level."},
-                "summary": {"type": "string", "description": "plan: the approach and the choices that are costly to change."},
-                "tasks": {"type": "array", "description": "plan: every check except qc ones needs a task.", "items": {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}, "checks": {"type": "array", "items": {"type": "string"}}}, "required": ["id", "text", "checks"], "additionalProperties": false}},
-                "riskiest": {"type": "array", "items": {"type": "string"}, "description": "plan: check ids that prove the part most likely to fail; built and approved first."},
-                "gate": {"type": "string", "enum": ["direction", "plan", "proof", "final"], "description": "approve: the approval the topic is waiting for."},
-                "quote": {"type": "string", "description": "approve: the user's exact words."},
-                "subject": {"type": "string", "description": "approve: flow.subject from when you showed it; refused if it changed since."},
-                "verdict": {"type": "string", "enum": ["pass", "changes"]},
-                "findings": {"type": "array", "items": {"type": "string"}, "description": "review: what still has to be fixed. Empty for pass."},
-                "commit": {"type": "string", "description": "review: the commit you reviewed."},
-                "evidence": {"type": "array", "items": {"type": "string"}, "description": "review: http(s) links to what you looked at."},
-                "release": {"type": "string", "description": "release: a link or a commit."},
-                "subagent": {"type": "string", "description": "review: a name for this reviewer, only when you are a subagent and your host gives you no session id of your own (Claude Code, Hermes)."},
-                "agent": agent, "session": session,
-            }, "required": ["topic", "action"], "additionalProperties": false},
-            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
-        }),
-        json!({
             "name": "seamdeck_map",
             "title": "Code map",
-            "description": "Read this before exploring the repo: modules with their purpose, language, size, entry files and internal deps, where source/tests/docs live, the key docs (specs, decisions, agent rules) in a few hundred tokens. Pass module to get its files or folder tree. Scans the current code without reading legacy data.",
+            "description": "Read this before exploring the repo: modules with their purpose, language, size, entry files and internal deps, where source/tests/docs live, the key docs (specs, decisions, agent rules) in a few hundred tokens. Pass module to get its files or folder tree. Scans the current code; nothing is stored.",
             "inputSchema": {"type": "object", "properties": {
                 "cwd": cwd,
                 "module": {"type": "string", "description": "A module path or name from the map, e.g. crates/core."},
             }, "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         }),
-        json!({
-            "name": "seamdeck_gate",
-            "title": "Gate before done",
-            "description": "Run before you say the work is done. Compares the branch (committed and uncommitted changes) with its base and the topic: topic files valid, no check id removed, no open blocker, no failing check; in full mode also every changed file covered by a check, and every check that covers the diff passed at a commit that still holds (QC checks are never required). Returns ok, violations (each with a fix) and warnings. Fix every violation and run it again. Reads only.",
-            "inputSchema": {"type": "object", "properties": {
-                "cwd": cwd, "topic": topic,
-                "ref": {"type": "string", "description": "Tracker reference as in the topic's refs, e.g. app#12."},
-                "branch": {"type": "string", "description": "Branch to match instead of the current one."},
-                "base": {"type": "string", "description": "Git ref to compare with. Default: origin/HEAD, origin/main, origin/master, origin/develop, main, master (first that exists)."},
-                "mode": {"type": "string", "enum": ["lite", "full"], "description": "full (default) before an MR; lite for a quick check between steps."},
-                "ignore": {"type": "array", "items": {"type": "string"}, "description": "Extra globs to leave out of the diff (docs, markdown and lockfiles are already left out)."},
-                "description": {"type": "string", "description": "MR/PR description, to check that it names the topic's ref."},
-            }, "additionalProperties": false},
-            "annotations": {"readOnlyHint": true, "openWorldHint": false},
-        }),
-    ].into_iter().filter(|tool| legacy || !tool["name"].as_str().is_some_and(|n| OLD.contains(&n))).collect()
+    ]
 }
 
-fn ship_text(root: &Path, args: &Value, legacy: bool) -> Result<String, String> {
+fn ship_text(root: &Path, args: &Value) -> Result<String, String> {
     let get = |key: &str| args[key].as_str();
     let reference = get("ref").ok_or("`ref` is required")?;
-    if let Some(mode) = get("mode") {
-        if !legacy {
-            return Err("legacy prompt modes are disabled; omit mode for Compound".into());
-        }
-        let mode = Mode::parse(mode).ok_or("legacy mode must be lite or full")?;
-        let input = prompt::ShipInput {
-            reference: reference.into(),
-            url: get("url").map(str::to_owned),
-            title: get("title").map(str::to_owned),
-            branch: get("branch").map(str::to_owned),
-            mode,
-            language: language::saved(),
-        };
-        return prompt::ship(root, &input)
-            .map(|(text, _)| text)
-            .map_err(|e| e.to_string());
-    }
     prompt::compound_ship(root, reference, get("url"), get("title"), get("branch"))
 }
 
-fn ship_prompt(legacy: bool) -> Value {
+fn ship_prompt() -> Value {
     let arg = |name: &str, description: &str, required: bool| json!({"name": name, "description": description, "required": required});
-    let mut args = vec![
-        arg("ref", "Tracker reference, e.g. app#12", true),
-        arg("url", "Issue URL", false),
-        arg("title", "Issue title", false),
-        arg("branch", "Branch to work on", false),
-        arg("cwd", "Absolute path of the repository", false),
-    ];
-    if legacy {
-        args.push(arg("mode", "Legacy prompt mode: full or lite", false));
-    }
     json!({
         "name": "seamdeck_ship",
         "title": "Ship an issue",
         "description": "Work an issue end to end: read the issue, implement and verify, then record a scoped lesson if warranted.",
-        "arguments": args,
+        "arguments": [
+            arg("ref", "Tracker reference, e.g. app#12", true),
+            arg("url", "Issue URL", false),
+            arg("title", "Issue title", false),
+            arg("branch", "Branch to work on", false),
+            arg("cwd", "Absolute path of the repository", false),
+        ],
     })
 }

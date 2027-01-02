@@ -23,7 +23,6 @@ const MAX_CLAUDE_JSON: u64 = 32 << 20;
 const MAX_CODEX_TOML: u64 = 2 << 20;
 const MAX_CODEX_STATE: u64 = 32 << 20;
 const MAX_ANTIGRAVITY_DB: u64 = 128 << 20;
-const INSIGHTS: &str = "docs/insights";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Found {
@@ -31,23 +30,17 @@ pub struct Found {
     pub name: String,
     /// Which harnesses know it: `antigravity`, `claude-code`, `codex`.
     pub sources: Vec<&'static str>,
-    /// Topics under `docs/insights/`; `None` when the repository has no such folder yet.
-    pub topics: Option<usize>,
     /// A linked work tree of another checkout, not the checkout itself.
     pub worktree: bool,
 }
 
 const DISCOVER_TTL: Duration = Duration::from_secs(15);
-type Discovered = HashMap<(PathBuf, bool), (Instant, Vec<Found>)>;
+type Discovered = HashMap<PathBuf, (Instant, Vec<Found>)>;
 static DISCOVER_CACHE: LazyLock<Mutex<Discovered>> = LazyLock::new(Mutex::default);
 
 /// Cached [`discover`] for UI pickers; refreshes after 15 s or when `refresh` is true.
 pub fn discover_cached(home: &Path, refresh: bool) -> Vec<Found> {
-    discover_cached_mode(home, refresh, crate::repo::legacy_insight_enabled())
-}
-
-fn discover_cached_mode(home: &Path, refresh: bool, legacy: bool) -> Vec<Found> {
-    let key = (home.to_path_buf(), legacy);
+    let key = home.to_path_buf();
     if !refresh
         && let Ok(cache) = DISCOVER_CACHE.lock()
         && let Some((at, rows)) = cache.get(&key)
@@ -55,7 +48,7 @@ fn discover_cached_mode(home: &Path, refresh: bool, legacy: bool) -> Vec<Found> 
     {
         return rows.clone();
     }
-    let rows = discover_mode(home, legacy);
+    let rows = discover(home);
     if let Ok(mut cache) = DISCOVER_CACHE.lock() {
         if cache.len() >= 8 && !cache.contains_key(&key) {
             cache.clear();
@@ -65,12 +58,8 @@ fn discover_cached_mode(home: &Path, refresh: bool, legacy: bool) -> Vec<Found> 
     rows
 }
 
-/// Every Git repository the harnesses of `home` know, topics first, at most [`MAX_ROWS`].
+/// Every Git repository the harnesses of `home` know, at most [`MAX_ROWS`].
 pub fn discover(home: &Path) -> Vec<Found> {
-    discover_mode(home, true)
-}
-
-fn discover_mode(home: &Path, legacy: bool) -> Vec<Found> {
     let mut seen: BTreeMap<PathBuf, Vec<&'static str>> = BTreeMap::new();
     let mut note = |source: &'static str, dir: PathBuf| {
         let Some(root) = repo_root(&dir) else { return };
@@ -88,38 +77,19 @@ fn discover_mode(home: &Path, legacy: bool) -> Vec<Found> {
         note("antigravity", d);
     }
 
-    // A linked work tree is the same project as its checkout: it is listed on its own only when it
-    // carries topics (insight written on a branch is not in the checkout yet) or its checkout is gone.
-    let mut rows: BTreeMap<PathBuf, Found> = BTreeMap::new();
-    for (root, sources) in seen {
-        let main = main_checkout(&root);
-        let own = !legacy || count_topics(&root).is_some_and(|n| n > 0);
-        let (path, worktree) = match main {
-            Some(m) if !own && m != home && m.join(".git").is_dir() => (m, false),
-            Some(_) => (root, true),
-            None => (root, false),
-        };
-        rows.entry(path.clone())
-            .and_modify(|r| merge(&mut r.sources, &sources))
-            .or_insert_with(|| Found {
-                name: leaf(&path),
-                topics: legacy.then(|| count_topics(&path)).flatten(),
-                sources,
-                worktree,
-                path,
-            });
-    }
-    let mut rows: Vec<Found> = rows.into_values().collect();
+    let mut rows: Vec<Found> = seen
+        .into_iter()
+        .map(|(path, sources)| Found {
+            name: leaf(&path),
+            worktree: path.join(".git").is_file(),
+            sources,
+            path,
+        })
+        .collect();
     rows.sort_by(|a, b| {
-        let rank = |f: &Found| match f.topics {
-            Some(n) if n > 0 => 0,
-            Some(_) => 1,
-            None => 2,
-        };
-        rank(a)
-            .cmp(&rank(b))
-            .then(b.topics.cmp(&a.topics))
-            .then(b.sources.len().cmp(&a.sources.len()))
+        b.sources
+            .len()
+            .cmp(&a.sources.len())
             .then(a.name.cmp(&b.name))
             .then(a.path.cmp(&b.path))
     });
@@ -127,27 +97,15 @@ fn discover_mode(home: &Path, legacy: bool) -> Vec<Found> {
     rows
 }
 
-/// Find nested Insight roots only on explicit request. Never descend through links or build trees.
+/// Find nested Git roots only on explicit request. Never descend through links or build trees.
 pub fn nested(root: &Path) -> (Vec<PathBuf>, bool) {
-    nested_mode(root, true)
-}
-
-pub(crate) fn nested_mode(root: &Path, legacy: bool) -> (Vec<PathBuf>, bool) {
     const LIMIT: usize = 12_000;
     let mut queue = std::collections::VecDeque::from([root.to_owned()]);
     let mut found = Vec::new();
     let mut partial = false;
     let mut budget = LIMIT;
     while let Some(path) = queue.pop_front() {
-        let matches = if legacy {
-            matches!(
-                crate::scan::real_dir_below(&path, Path::new(INSIGHTS)),
-                Ok(true)
-            ) && count_topics(&path).is_some_and(|n| n > 0)
-        } else {
-            fs::symlink_metadata(path.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file())
-        };
-        if matches {
+        if fs::symlink_metadata(path.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file()) {
             if found.len() == MAX_ROWS {
                 return (found, true);
             }
@@ -211,40 +169,6 @@ fn repo_root(dir: &Path) -> Option<PathBuf> {
     dir.ancestors()
         .find(|d| d.join(".git").symlink_metadata().is_ok())
         .map(Path::to_path_buf)
-}
-
-/// For a linked work tree (`.git` is a file `gitdir: <main>/.git/worktrees/<name>`), its checkout.
-fn main_checkout(root: &Path) -> Option<PathBuf> {
-    let meta = root.join(".git").symlink_metadata().ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    let text = read_capped(&root.join(".git"), 4096)?;
-    let gitdir = String::from_utf8(text).ok()?;
-    let gitdir = gitdir.trim().strip_prefix("gitdir:")?.trim();
-    let main = Path::new(gitdir)
-        .ancestors()
-        .find(|a| a.file_name().is_some_and(|n| n == ".git"))?;
-    main.parent().map(Path::to_path_buf)
-}
-
-fn count_topics(root: &Path) -> Option<usize> {
-    let dir = root.join(INSIGHTS);
-    if !dir.symlink_metadata().ok()?.is_dir() {
-        return None;
-    }
-    let n = fs::read_dir(&dir)
-        .ok()?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter(|e| {
-            e.path()
-                .join("insight.json")
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_file())
-        })
-        .count();
-    Some(n)
 }
 
 fn read_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
@@ -376,12 +300,8 @@ fn find_rollout(dir: &Path, suffix: &str) -> Option<PathBuf> {
     })
 }
 
-/// The editor's first existing selected root; the legacy mode may rank old topics first.
+/// The first existing root of the project selected in the editor.
 pub fn codex_selected_project(codex: &Path) -> Option<PathBuf> {
-    codex_selected_project_mode(codex, crate::repo::legacy_insight_enabled())
-}
-
-fn codex_selected_project_mode(codex: &Path, legacy: bool) -> Option<PathBuf> {
     let st: serde_json::Value = serde_json::from_slice(&read_capped(
         &codex.join(".codex-global-state.json"),
         MAX_CODEX_STATE,
@@ -398,18 +318,14 @@ fn codex_selected_project_mode(codex: &Path, legacy: bool) -> Option<PathBuf> {
         let Some(pid) = st[k.as_str()]["projectId"].as_str() else {
             continue;
         };
-        let roots: Vec<PathBuf> = projects[pid]["rootPaths"]
+        let root = projects[pid]["rootPaths"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|r| r.as_str().map(PathBuf::from))
-            .filter(|r| r.is_dir())
-            .collect();
-        let with_insights = legacy
-            .then(|| roots.iter().find(|r| r.join(INSIGHTS).is_dir()))
-            .flatten();
-        if let Some(root) = with_insights.or_else(|| roots.first()) {
-            return Some(root.clone());
+            .find(|r| r.is_dir());
+        if root.is_some() {
+            return root;
         }
     }
     None
@@ -419,23 +335,19 @@ fn codex_selected_project_mode(codex: &Path, legacy: bool) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    fn repo(root: &Path, rel: &str, topics: &[&str]) -> PathBuf {
+    fn repo(root: &Path, rel: &str) -> PathBuf {
         let p = root.join(rel);
         fs::create_dir_all(p.join(".git")).unwrap();
-        for t in topics {
-            fs::create_dir_all(p.join(INSIGHTS).join(t)).unwrap();
-            fs::write(p.join(INSIGHTS).join(t).join("insight.json"), "{}").unwrap();
-        }
         p
     }
 
     #[test]
     fn nested_includes_parent_and_deep_children_without_following_links() {
         let (_temp, home) = fixture();
-        let parent = repo(&home, "suite", &["one"]);
-        let child = repo(&parent, "group/packages/child", &["one"]);
-        repo(&parent, "node_modules/ignored", &["ignored"]);
-        repo(&parent, "empty", &[]);
+        let parent = repo(&home, "suite");
+        let child = repo(&parent, "group/packages/child");
+        repo(&parent, "node_modules/ignored");
+        fs::create_dir_all(parent.join("plain")).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(&home, child.join("loop")).unwrap();
         assert_eq!(nested(&parent), (vec![parent, child], false));
@@ -451,7 +363,7 @@ mod tests {
     #[test]
     fn a_thread_project_is_the_repository_of_its_rollout_cwd() {
         let (_temp, home) = fixture();
-        let root = repo(&home, "app", &[]);
+        let root = repo(&home, "app");
         let sub = root.join("src");
         let loose = home.join("loose");
         fs::create_dir_all(&sub).unwrap();
@@ -474,30 +386,26 @@ mod tests {
     }
 
     #[test]
-    fn the_selected_codex_project_prefers_a_root_with_insights() {
+    fn the_selected_codex_project_is_its_first_existing_root() {
         let (_temp, home) = fixture();
         let (a, b) = (home.join("a"), home.join("b"));
         fs::create_dir_all(&a).unwrap();
-        fs::create_dir_all(b.join(INSIGHTS)).unwrap();
+        fs::create_dir_all(&b).unwrap();
         let st = serde_json::json!({
             "electron-owner-value:selected-project:signed-out": {"projectId": "p"},
-            "local-projects": {"p": {"rootPaths": [a, home.join("gone"), b]}},
+            "local-projects": {"p": {"rootPaths": [home.join("gone"), a, b]}},
         });
         fs::write(home.join(".codex-global-state.json"), st.to_string()).unwrap();
-        assert_eq!(codex_selected_project_mode(&home, true), Some(b.clone()));
-        assert_eq!(codex_selected_project_mode(&home, false), Some(a.clone()));
-        fs::remove_dir_all(b.join("docs")).unwrap();
-        assert_eq!(codex_selected_project_mode(&home, true), Some(a));
+        assert_eq!(codex_selected_project(&home), Some(a));
     }
 
     #[test]
-    fn collects_from_all_three_harnesses_and_ranks_topics_first() {
+    fn collects_from_all_three_harnesses_and_ranks_the_best_known_first() {
         let (d, home) = fixture();
         let code = d.path().canonicalize().unwrap().join("code");
-        let a = repo(&code, "alpha", &["T1", "T2"]);
-        let b = repo(&code, "beta", &[]);
-        let c = repo(&code, "gamma", &[]);
-        fs::create_dir_all(b.join(INSIGHTS)).unwrap();
+        let a = repo(&code, "alpha");
+        let b = repo(&code, "beta");
+        let c = repo(&code, "gamma");
         fs::write(
             home.join(".claude.json"),
             serde_json::json!({"projects": {a.to_str().unwrap(): {}, home.to_str().unwrap(): {}, "relative": {}}}).to_string(),
@@ -524,55 +432,42 @@ mod tests {
         )
         .unwrap();
 
-        let v2 = discover_cached_mode(&home, true, false);
-        assert_eq!(v2.len(), 3);
-        assert!(v2.iter().all(|row| row.topics.is_none()));
-        let rows = discover_cached_mode(&home, false, true);
+        let rows = discover_cached(&home, true);
+        assert_eq!(discover_cached(&home, false), rows);
         let got: Vec<_> = rows
             .iter()
-            .map(|r| (r.name.as_str(), r.topics, r.sources.clone()))
+            .map(|r| (r.name.as_str(), r.sources.clone()))
             .collect();
         assert_eq!(
             got,
             vec![
-                ("alpha", Some(2), vec!["claude-code", "codex"]),
-                ("beta", Some(0), vec!["codex"]),
-                ("gamma", None, vec!["antigravity"]),
+                ("alpha", vec!["claude-code", "codex"]),
+                ("beta", vec!["codex"]),
+                ("gamma", vec!["antigravity"]),
             ],
             "{rows:?}"
         );
     }
 
     #[test]
-    fn a_linked_worktree_collapses_to_its_checkout_unless_it_has_topics_of_its_own() {
+    fn a_linked_worktree_is_its_own_row_and_says_so() {
         let (d, home) = fixture();
         let code = d.path().canonicalize().unwrap().join("code");
-        let main = repo(&code, "app", &["Main"]);
-        let wt_plain = code.join("wt-plain");
-        let wt_topics = code.join("wt-topics");
-        for (wt, name) in [(&wt_plain, "plain"), (&wt_topics, "topics")] {
-            fs::create_dir_all(wt).unwrap();
-            let gitdir = main.join(".git/worktrees").join(name);
-            fs::create_dir_all(&gitdir).unwrap();
-            fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
-        }
-        fs::create_dir_all(wt_topics.join(INSIGHTS).join("Branch")).unwrap();
-        fs::write(wt_topics.join(INSIGHTS).join("Branch/insight.json"), "{}").unwrap();
+        let main = repo(&code, "app");
+        let wt = code.join("wt");
+        let gitdir = main.join(".git/worktrees/wt");
+        fs::create_dir_all(&wt).unwrap();
+        fs::create_dir_all(&gitdir).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display())).unwrap();
         fs::write(
             home.join(".claude.json"),
-            serde_json::json!({"projects": {wt_plain.to_str().unwrap(): {}, wt_topics.to_str().unwrap(): {}}}).to_string(),
+            serde_json::json!({"projects": {main.to_str().unwrap(): {}, wt.to_str().unwrap(): {}}})
+                .to_string(),
         )
         .unwrap();
         let rows = discover(&home);
-        let got: Vec<_> = rows
-            .iter()
-            .map(|r| (r.name.as_str(), r.worktree, r.topics))
-            .collect();
-        assert_eq!(
-            got,
-            vec![("app", false, Some(1)), ("wt-topics", true, Some(1))],
-            "{rows:?}"
-        );
+        let got: Vec<_> = rows.iter().map(|r| (r.name.as_str(), r.worktree)).collect();
+        assert_eq!(got, vec![("app", false), ("wt", true)], "{rows:?}");
     }
 
     #[test]

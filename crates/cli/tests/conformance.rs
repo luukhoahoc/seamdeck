@@ -1,6 +1,6 @@
 //! AC-X01: every transport a host uses answers the same questions with the same data, for one
-//! fixture repository and one mock tracker per platform. The page that counts topics, checks,
-//! diagrams and issues is shared, so equal answers are equal numbers on every adapter.
+//! repository and one mock tracker per platform. The page is shared, so equal answers are equal
+//! numbers on every adapter.
 //!
 //! Not covered: omp, which links `seamdeck-core` in its own repository (P2e).
 #![cfg(unix)]
@@ -63,9 +63,7 @@ impl Env {
         fs::create_dir_all(&pkg).unwrap();
         let bin = pkg.join("seamdeck");
         fs::copy(env!("CARGO_BIN_EXE_seamdeck"), &bin).unwrap();
-        for page in ["insight.html", "app.html"] {
-            fs::write(pkg.join(page), "<!doctype html><title>t</title>").unwrap();
-        }
+        fs::write(pkg.join("app.html"), "<!doctype html><title>t</title>").unwrap();
         let connections = ["gitlab", "github"].map(|p| {
             json!({"id": p, "name": p, "platform": p, "via": "token",
                 "host": format!("127.0.0.1:{port}"), "tokenEnv": TOKEN_ENV})
@@ -84,7 +82,6 @@ impl Env {
         let home = self.dir.path();
         let mut c = Command::new(program);
         c.env_clear()
-            .env("SEAMDECK_LEGACY_INSIGHT", "1")
             .env("HOME", home)
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_STATE_HOME", home.join("state"))
@@ -157,11 +154,19 @@ fn result(reply: Value) -> Value {
 }
 
 #[test]
-fn ac_x01_every_transport_gives_the_same_insight_and_issues() {
+fn ac_x01_every_transport_gives_the_same_code_map_and_issues() {
     let port = mock_tracker();
     let env = Env::new(port);
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let fixture = repo.join("fixtures/insight-demo").canonicalize().unwrap();
+    let fixture = env.dir.path().canonicalize().unwrap().join("app");
+    fs::create_dir(&fixture).unwrap();
+    fs::write(fixture.join("view.ts"), "import './quote';\n").unwrap();
+    fs::write(fixture.join("quote.ts"), "export function quote() {}\n").unwrap();
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&fixture)
+        .status();
+    assert!(init.unwrap().success());
     let get = |url: &str, auth: &str| {
         let url = format!("http://127.0.0.1:{port}{url}");
         (
@@ -170,7 +175,10 @@ fn ac_x01_every_transport_gives_the_same_insight_and_issues() {
         )
     };
     let questions = [
-        ("insight.read", json!({"project": fixture})),
+        (
+            "compound.why",
+            json!({"project": fixture, "selectors": ["view.ts"]}),
+        ),
         get("/api/v4/issues", "private-token"),
         get("/repos/acme/web/issues", "bearer"),
     ];
@@ -263,7 +271,7 @@ fn ac_x01_every_transport_gives_the_same_insight_and_issues() {
         .args(["mcp", "--full", "--host", "antigravity", "--project"])
         .arg(&fixture)
         .arg("--app-html")
-        .arg(env.bin.with_file_name("insight.html"));
+        .arg(env.bin.with_file_name("app.html"));
     let mut mcp = Lines::start(command);
     mcp.call(
         "initialize",
@@ -279,23 +287,11 @@ fn ac_x01_every_transport_gives_the_same_insight_and_issues() {
     });
     answers.push(("mcp app".into(), said.collect()));
 
-    // The numbers of the fixture (AC-X01): 3 topics, 20 checks, 2 diagrams, 1 broken file.
     let (_, first) = &answers[0];
-    let topics = first[0]["topics"].as_array().unwrap();
-    let count = |key: &str| -> usize {
-        topics
-            .iter()
-            .map(|t| t.pointer(key).and_then(Value::as_array).map_or(0, Vec::len))
-            .sum()
-    };
-    assert_eq!(
-        (
-            topics.len(),
-            count("/insight/checks"),
-            count("/diagrams"),
-            first[0]["errors"].as_array().unwrap().len()
-        ),
-        (3, 20, 2, 1)
+    assert!(
+        first[0].to_string().contains("imports, view.ts:1"),
+        "{}",
+        first[0]
     );
     for (said, body) in [(&first[1], GITLAB_ISSUES), (&first[2], GITHUB_ISSUES)] {
         assert_eq!(said["output"], body);

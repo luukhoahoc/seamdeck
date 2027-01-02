@@ -29,4 +29,4 @@ CLI and MCP share the Rust model. The Insights panel shows Timeline, Architectur
 
 ## Implementation
 
-The Rust core serves the CLI, stdio MCP and local RPC. Host bridges share the React view. `seamdeck serve` provides the local socket used by supported adapters; `seamdeck web` uses a token on loopback. The [default-surface audit](work/compound-core/default-surface.md) distinguishes the current defaults from the remaining legacy compatibility implementation.
+The Rust core serves the CLI, stdio MCP and local RPC. Host bridges share the React view. `seamdeck serve` provides the local socket used by supported adapters; `seamdeck web` uses a token on loopback. The 0.10 ledger (topics, checks and the gate) has been removed; `seamdeck migrate` still lists its old files.

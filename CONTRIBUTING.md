@@ -5,7 +5,7 @@ Thanks for helping. For anything larger than a fix, open an [issue](https://gith
 Read the [overview](docs/overview.md) before changing behaviour. Three limits decide most feature requests:
 
 - Seamdeck is a plugin for existing agents. It does not run or schedule them.
-- It holds the truth about a topic in the repository. Personal preferences and agent memory stay out.
+- It keeps the reasons behind the code in the repository. Personal preferences and agent memory stay out.
 - The core judges only what a machine can decide from the repository, Git and the tracker. Judgement of quality or style belongs to a skill.
 
 ## Set up
@@ -18,7 +18,7 @@ cd seamdeck
 cargo build
 pnpm -C ui install --frozen-lockfile
 pnpm -C ui build
-target/debug/seamdeck validate fixtures/insight-demo   # exits 1: one topic is broken on purpose
+target/debug/seamdeck map                              # a code map of this repository
 target/debug/seamdeck web --ui ui/dist                 # prints a local URL
 ```
 
@@ -29,7 +29,7 @@ Run what CI runs for the area you touched.
 | You changed | Run |
 |---|---|
 | Rust | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace --locked` |
-| A type in `crates/core/src/model.rs` | `cargo run -- schema`, then commit `schema/` |
+| A type in `crates/core/src/work/config.rs` | `cargo run -- schema`, then commit `schema/` |
 | `ui/` | `pnpm -C ui lint && pnpm -C ui typecheck && pnpm -C ui test && pnpm -C ui build` |
 | `hosts/vscode/` | `npm --prefix hosts/vscode ci --ignore-scripts`, then `npm --prefix hosts/vscode run check && npm --prefix hosts/vscode test` |
 | `hosts/openchamber/` | `npm --prefix hosts/openchamber run check && npm --prefix hosts/openchamber test` |
@@ -45,12 +45,11 @@ CI runs the Rust tests with [cargo-nextest](https://nexte.st) on Linux and with 
 - **A new RPC method** is registered in `crates/core/src/rpc.rs` and in `RPC_METHODS` in `hosts/vscode/server.js`.
 - **Agent skills exist twice**, in `hosts/claude-code/skills/` and `hosts/codex/plugin/skills/` (`skills/` is a link to the second). Change both.
 - **Behaviour and spec move together.** The specs in `docs/spec/` are in Vietnamese. Describe your change in English in the pull request and we will carry it into the spec.
-- **Our own checks name tests.** `docs/insights/` has checks whose `automated` field names a test file or suite. If you rename or move that test, update the field, or the `insight` job fails.
 - **No secrets and no private names.** This repository is public. Fixtures use made-up projects and `example.com`; strip machine paths and hostnames from captured reports.
 
 ## Tests
 
-A bug fix comes with a test that fails without it. Rust unit tests sit beside the code, integration tests in `crates/*/tests/`, UI tests in `ui/test/`. A new rule in the gate or a new verdict writer needs a test for each case it refuses.
+A bug fix comes with a test that fails without it. Rust unit tests sit beside the code, integration tests in `crates/*/tests/`, UI tests in `ui/test/`.
 
 ## Commits and pull requests
 

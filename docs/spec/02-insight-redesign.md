@@ -1,6 +1,6 @@
 # Insight: phân tích lại, bỏ test case kiểu QC, định nghĩa lại cho mọi vị trí
 
-Người viết: An (BA). Ngày 2026-12-10. Trạng thái: **Accepted**. Bổ sung cho `01-core-spec.md`: thay **C2**, **BR-I07..I10**, **AC-I04/I05/I08/I11** của bản đó.
+Người viết: An (BA). Ngày 2026-12-10. Trạng thái: **Ngừng dùng từ 2027-01-02**, sổ Insight đã gỡ khỏi code; giữ lại để tra lịch sử. Bổ sung cho `01-core-spec.md`: thay **C2**, **BR-I07..I10**, **AC-I04/I05/I08/I11** của bản đó.
 
 ## 1. Kết luận
 

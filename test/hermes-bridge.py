@@ -37,7 +37,7 @@ async def smoke(binary):
             # Point the shim at the isolated socket, not the running user daemon.
             with patch.dict(os.environ, env):
                 await verify(client, module, binary, env)
-    print("Hermes router → isolated seamdeck serve: ping, read-only Work, Insight fixture, Ship prompt, missing daemon PASS")
+    print("Hermes router → isolated seamdeck serve: ping, read-only Work, Compound records, Ship prompt, missing daemon PASS")
 
 
 async def verify(client, module, binary, env):
@@ -60,14 +60,16 @@ async def verify(client, module, binary, env):
             assert (pong["host"], pong["transport"], pong["capabilities"]["write"]) == ("hermes", "serve", False)
             denied = await rpc("work.cli", {"tool": "gh", "args": ["api", "-X", "POST", "repos/demo/test/issues"]})
             assert denied["error"]["data"]["kind"] == "PermissionError", denied
-            project = str(ROOT / "fixtures/insight-demo")
-            insight = await rpc("insight.read", {"project": project})
-            assert len(insight["result"]["topics"]) == 3, insight
-            ship = await rpc("insight.shipPrompt", {"project": project, "ref": "demo#12"})
-            assert ship["result"]["topic"] == "RL", ship
-            assert ship["result"]["text"].startswith("Ship demo#12"), ship
-            verify = await rpc("insight.flowPrompt", {"project": project, "topic": "RL", "ask": "verify"})
-            assert "seamdeck_record_check" in verify["result"]["text"], verify
+            repo = Path(env["HOME"]) / "app"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            project = str(repo)
+            records = await rpc("compound.list", {"project": project})
+            assert records["result"] == {"entries": [], "legacy_found": False}, records
+            ship = await rpc("compound.shipPrompt", {"project": project, "ref": "demo#12"})
+            assert "demo#12" in ship["result"]["text"], ship
+            gone = await rpc("insight.read", {"project": project})
+            assert gone["error"]["code"] == -32601, gone
         finally:
             child.terminate()
 

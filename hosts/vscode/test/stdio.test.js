@@ -14,7 +14,7 @@ test('private editor bridge reads the selected project using the packaged CLI', 
   t.after(() => fs.rm(home, { recursive: true, force: true }));
   for (const key of ['APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME']) process.env[key] = home;
   const projectRoot = path.join(home, 'repo with spaces');
-  await fs.cp(path.resolve(__dirname, '../../../fixtures/insight-demo'), projectRoot, { recursive: true });
+  await fs.mkdir(projectRoot);
   const requests = [
     { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } } },
     { method: 'notifications/initialized' },
@@ -34,7 +34,7 @@ test('private editor bridge reads the selected project using the packaged CLI', 
   assert.equal(ping.result.host, 'vscode');
   assert.equal(ping.result.capabilities.write, false);
   const read = await callCore({ ...options, method: 'compound.list', params: { project: home } });
-  assert.deepEqual(read.result, { entries: [], legacy_found: true });
+  assert.deepEqual(read.result, { entries: [], legacy_found: false });
   await assert.rejects(callCore({ ...options, method: 'insight.read' }), { code: -32601 });
   await assert.rejects(callCore({ ...options, binary: path.join(home, 'missing.exe'), method: 'ping' }));
 });

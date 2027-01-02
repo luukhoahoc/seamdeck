@@ -104,7 +104,7 @@ function fakeHost(opts: { failIssues?: boolean; missing?: number; fetchedAt?: nu
       const r = ((): unknown => {
         switch (method) {
           case "ping":
-            return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work", "compound", "release"], capabilities: { write: false, insightDelete: false } };
+            return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work", "compound", "release"], capabilities: { write: false } };
           case "work.config.get":
             return { connections: [{ id: "c1", platform: "gitlab", label: "Example", via: "cli", host: "gitlab.example.com" }], views: [], active: null, hosts: {} };
           case "work.cli":

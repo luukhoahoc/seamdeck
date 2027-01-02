@@ -1,6 +1,6 @@
 [package]
 name = "seamdeck"
-description = "Plugin deck for coding-agent harnesses: validate insight.json, generate schema"
+description = "Plugin deck for coding-agent harnesses: work boards, releases and project memory"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

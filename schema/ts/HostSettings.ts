@@ -3,4 +3,4 @@
 /**
  * What one host may do. Everything off by default (D4, least privilege).
  */
-export type HostSettings = { write: boolean, insightDelete: boolean, };
+export type HostSettings = { write: boolean, };

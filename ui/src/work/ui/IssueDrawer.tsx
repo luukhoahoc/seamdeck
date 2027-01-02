@@ -41,11 +41,11 @@ export function IssueDrawer(props: {
   onChange: (t: Ticket) => void;
   onMove: (t: Ticket, column: string) => Promise<void>;
   onClose: () => void;
-  /** Below the description: the Insight topics that name this issue (BR-N09). */
+  /** Below the description: the recorded decisions that name this issue. */
   extra?: (t: Ticket) => ReactNode;
   /** Above the description: what decides whether the item is finished. */
   facts?: ReactNode;
-  /** P2j: the agent brief to ship this issue (insight.shipPrompt). */
+  /** P2j: the agent brief to ship this issue (compound.shipPrompt). */
   ship?: (t: Ticket) => Promise<string>;
   /** Shown as a disabled tooltip on Ship when no project is picked yet. */
   shipDisabledHint?: string;

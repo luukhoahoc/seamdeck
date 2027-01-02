@@ -1,6 +1,0 @@
-{
-  "version": 1,
-  "topic": "BD",
-  "refs": ["demo#99"],
-  "brief": { "goal": "Draft that an agent left half-written",
-  "checks": [

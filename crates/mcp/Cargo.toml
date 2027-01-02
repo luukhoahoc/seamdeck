@@ -1,6 +1,6 @@
 [package]
 name = "seamdeck-mcp"
-description = "MCP server (stdio) that gives coding agents the context of their topic"
+description = "MCP server (stdio) that gives coding agents a code map and project memory"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

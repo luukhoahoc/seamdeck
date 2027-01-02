@@ -68,12 +68,13 @@ test('Windows bundle serves the active project without a daemon', { skip: !proce
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const port = server.address().port;
-  const project = path.resolve(__dirname, '../../../fixtures/insight-demo');
+  const project = await fs.mkdtemp(path.join(os.tmpdir(), 'seamdeck-oc-'));
+  t.after(() => fs.rm(project, { recursive: true, force: true }));
   const ping = await post(port, { method: 'ping', project });
   assert.equal(ping.body.result?.host, 'openchamber', JSON.stringify(ping.body.error));
   assert.equal(ping.body.result.capabilities.write, false);
   const read = await post(port, { method: 'compound.list', params: { project: root }, project });
-  assert.deepEqual(read.body.result, { entries: [], legacy_found: true });
+  assert.deepEqual(read.body.result, { entries: [], legacy_found: false });
   assert.equal((await post(port, { method: 'ping', project }, { token: 'wrong' })).status, 401);
 });
 

@@ -335,7 +335,7 @@ if wants claude-code; then
   "owner": { "name": "Seamdeck" },
   "description": "Seamdeck for Claude Code.",
   "plugins": [
-    { "name": "seamdeck", "source": "./plugin", "description": "Repo-local project context, checks, delivery gates and a Seamdeck pane." }
+    { "name": "seamdeck", "source": "./plugin", "description": "Work boards, a code map and recorded decisions for the repository, and a Seamdeck pane." }
   ]
 }
 JSON

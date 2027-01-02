@@ -34,9 +34,9 @@ jobs:
           if-no-files-found: error
       - name: Check script locations (AC-X12)
         run: cargo test -p seamdeck-core --test layout
-      - name: Generated schema and TS types are up to date
+      - name: Generated TS types are up to date
         run: |
-          SEAMDECK_LEGACY_INSIGHT=1 cargo run --quiet -- schema
+          cargo run --quiet -- schema
           git diff --exit-code schema/
           # `git diff` ignores brand-new files, so also fail on untracked ones
           test -z "$(git status --porcelain -- schema/)"

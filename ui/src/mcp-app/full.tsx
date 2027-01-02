@@ -8,7 +8,6 @@ import { ensureStorage, mcpAppHost, type McpAppBridge } from "../host/mcpApp";
 import { inlineHeight } from "../host/mcpFrame";
 import { applyHostLook } from "../host/mcpTheme";
 import { HostI18nProvider } from "../i18n";
-import { registerMermaidLoader } from "../insight/mermaid";
 import "../styles.css";
 import "../deck.css";
 
@@ -35,17 +34,6 @@ function unwrap<T>(res: { content?: Array<{ type?: string; text?: string }>; str
   }
   const text = res.content?.find((p) => p.type === "text")?.text ?? "";
   return JSON.parse(text) as { result?: T; error?: { message: string } };
-}
-
-/** Execute the lazily fetched Mermaid IIFE under `script-src 'unsafe-inline'` (zero network, CSP-safe). */
-function evalMermaidBundle(code: string): typeof import("mermaid").default {
-  const el = document.createElement("script");
-  el.textContent = code;
-  document.head.append(el);
-  el.remove();
-  const mod = (globalThis as Record<string, unknown>).__seamdeckMermaidMod as { default?: typeof import("mermaid").default } | undefined;
-  if (!mod?.default) throw new Error("Mermaid lazy bundle did not initialize");
-  return mod.default;
 }
 
 const anyObjectSchema = {
@@ -81,7 +69,7 @@ async function start(): Promise<void> {
     call("seamdeck_rpc", { method: "app.info", params: {} }),
     call("seamdeck_rpc", { method: "ui.state.get", params: {} }).catch(() => null),
   ]);
-  const infoReply = unwrap<{ host: string; project: string | null; hasMermaid?: boolean }>(infoRaw);
+  const infoReply = unwrap<{ host: string; project: string | null }>(infoRaw);
   if (!infoReply.result) throw new Error(infoReply.error?.message ?? "Seamdeck did not say which host it is.");
 
   const initialState: Record<string, string> = {};
@@ -163,13 +151,6 @@ async function start(): Promise<void> {
     infoReply.result.host,
     infoReply.result.project,
   );
-
-  if (infoReply.result.hasMermaid) {
-    registerMermaidLoader(async () => {
-      const { code } = await host.invoke<{ code: string }>("app.mermaid");
-      return evalMermaidBundle(code);
-    });
-  }
 
   document.documentElement.lang = host.locale();
   let startRoute = "";

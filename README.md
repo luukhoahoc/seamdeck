@@ -159,7 +159,6 @@ Work boards, issues, pull requests and pipelines still use the connected tracker
 | Codex | Side panel tab and sidebar page (MCP App) | The installer adds the plugin. By hand, unpack `seamdeck-codex-<os>.zip`, then run `codex plugin marketplace add <dir>` and `codex plugin add seamdeck@seamdeck`. |
 | Hermes Desktop | Sidebar or `/seamdeck` | The plugin uses the local service. Tested on Linux. |
 | Browser | `seamdeck web --ui ui/dist` | Build the UI below first. The server binds to loopback and uses a one-run token. |
-| T3 Code, DeepSeek Harness | Read-only legacy Insight view (explicit opt-in) | Compatibility packages; not verified in live sessions. |
 
 If the clipboard is unavailable, Seamdeck tries the system clipboard through the core, then shows selected text for manual copying. The [installation guide](https://github.com/LuuKhoaHoc/seamdeck/blob/main/docs/INSTALL_AGENT.md) covers managed profiles, restarts and removal.
 
@@ -181,7 +180,7 @@ npm --prefix hosts/vscode test
 npm --prefix hosts/openchamber test
 ```
 
-`SEAMDECK_LEGACY_INSIGHT=1 cargo run -- schema` regenerates the compatibility schema and TypeScript declarations. `build/package-vscode.sh`, `build/package-harnesses.sh` and `build/package-openchamber.sh` take a new absolute path outside the checkout: a `.vsix` file, a directory and a directory, respectively. Build native packages on their target platform.
+`cargo run -- schema` regenerates the TypeScript declarations. `build/package-vscode.sh`, `build/package-harnesses.sh` and `build/package-openchamber.sh` take a new absolute path outside the checkout: a `.vsix` file, a directory and a directory, respectively. Build native packages on their target platform.
 
 [Overview](https://github.com/LuuKhoaHoc/seamdeck/blob/main/docs/overview.md) · [Contributing](https://github.com/LuuKhoaHoc/seamdeck/blob/main/CONTRIBUTING.md) · [Host adapters](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts) · [Schema](https://github.com/LuuKhoaHoc/seamdeck/tree/main/schema) · [Specifications](https://github.com/LuuKhoaHoc/seamdeck/tree/main/docs/spec) · [Issues](https://github.com/LuuKhoaHoc/seamdeck/issues) · [Releases](https://github.com/LuuKhoaHoc/seamdeck/releases)
 

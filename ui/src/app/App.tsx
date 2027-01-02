@@ -19,10 +19,9 @@ import { EditDialog, type EditTarget } from "../work/ui/EditDialog";
 import { SettingsPage, type Tab } from "../settings/SettingsPage";
 import { resolve } from "../work/transport";
 import { KIND_ICON, State, WorkView } from "../work/ui/WorkView";
-import { InsightPage, PickProject, useProject, useProjectPromptDismissed } from "../insight/InsightPage";
+import { PickProject, useProject, useProjectPromptDismissed } from "../core/project";
 import { ChecksPage } from "../insight/ChecksPage";
 import { CompoundPage } from "../insight/CompoundPage";
-import { useOverview, useQueueCounts } from "../insight/overview";
 import { ReleasePage } from "../release/ReleasePage";
 import { TODAY_BADGE, TodayPage } from "../today/TodayPage";
 import { type Route, pageHref, useRoute, viewHref } from "./route";
@@ -284,7 +283,7 @@ function Shell() {
               ))}
             </div>
           ))}
-          {loaded.pong.features?.includes("compound") ? <CompoundNav route={route} checks={loaded.connections.length > 0 && !!loaded.pong.features?.includes("release")} /> : <InsightNav route={route} />}
+          {loaded.pong.features?.includes("compound") ? <CompoundNav route={route} checks={loaded.connections.length > 0 && !!loaded.pong.features?.includes("release")} /> : null}
           <div className="sd-side-group">
             <div className="sd-side-label">{t("settings.tabs.connections")}</div>
             {loaded.connections.map((c) => (
@@ -389,39 +388,6 @@ function CompoundNav({ route, checks }: { route: Route; checks: boolean }) {
   );
 }
 
-/** Sidebar for a host still running the legacy core. */
-function InsightNav({ route }: { route: Route }) {
-  const t = useT();
-  const host = useHost();
-  const [project, , paths] = useProject();
-  useOverview(host, project);
-  const topics = useQueueCounts(paths);
-  const on = route.page === "insight";
-  const attn = on && route.params.get("attn") === "1";
-  const nAttn = topics?.filter((x) => x.attention).length ?? 0;
-  return (
-    <div className="sd-side-group">
-      <div className="sd-side-label">{t("nav.insight")}</div>
-      <a className="sd-nav" href="#/insight" aria-current={on && !attn ? "page" : undefined}>
-        <ShieldCheck className="sd-icon" />
-        <span className="sd-nav-text">{t("nav.topics")}</span>
-        {topics?.length ? <span className="sd-nav-count">{topics.length}</span> : null}
-      </a>
-      <a className="sd-nav" href="#/insight?attn=1" aria-current={attn ? "page" : undefined}>
-        <TriangleAlert className="sd-icon" />
-        <span className="sd-nav-text">{t("nav.attention")}</span>
-        {nAttn ? <span className="sd-badge sd-bad">{nAttn}</span> : null}
-      </a>
-      {!project && host.capabilities.projectPicker ? (
-        <a className="sd-nav sd-nav-muted" href="#/insight?pick=1">
-          <FolderPlus className="sd-icon" />
-          <span className="sd-nav-text">{t("ins.pickProject")}</span>
-        </a>
-      ) : null}
-    </div>
-  );
-}
-
 /** A view in the sidebar: open issues or MRs as a count, a pipeline view as its last run's status. */
 function SideItem({ view, current }: { view: View; current: boolean }) {
   const b = useBadge(view.id);
@@ -522,7 +488,7 @@ function Page(props: {
         return <ChecksPage connections={loaded.connections} views={loaded.views} write={props.write} compound params={params} setParams={setInsParams} lead={props.lead} />;
       return <CompoundPage params={params} setParams={setInsParams} lead={props.lead} canWrite={props.write} />;
     }
-    return <InsightPage params={params} setParams={setInsParams} lead={props.lead} canDelete={loaded.pong.capabilities.insightDelete} />;
+    return <header className="sd-topbar">{props.lead}</header>;
   }
 
   const shared = {

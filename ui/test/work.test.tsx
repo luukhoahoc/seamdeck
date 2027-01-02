@@ -29,8 +29,7 @@ function fakeCore(opts: {
   views?: View[];
   connections?: Connection[];
   legacy?: LegacyWork;
-  insight?: boolean;
-  noTopic?: boolean;
+  compound?: boolean;
   onList?: (path: string, mode: unknown, output: string) => unknown;
 }) {
   const issue = {
@@ -76,8 +75,6 @@ function fakeCore(opts: {
   const calls: string[] = [];
   const paths: string[] = [];
   const saved: Array<Record<string, unknown>> = [];
-  const coverage: Record<string, unknown>[] = [];
-  const gates: Record<string, unknown>[] = [];
   const ships: Record<string, unknown>[] = [];
   const pipe = { id: 12, project_id: 7, status: "failed", ref: "main", sha: "cccccccc33333333", source: "push", user: { username: "binh" }, web_url: "https://gitlab.example.com/acme/app/-/pipelines/12", created_at: "2026-12-05T03:00:00Z", updated_at: "2026-12-05T03:10:00Z", duration: 125 };
 
@@ -143,7 +140,7 @@ function fakeCore(opts: {
       const r = ((): unknown => {
         switch (method) {
           case "ping":
-            return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: ["work"], capabilities: { write: opts.write, insightDelete: false } };
+            return { version: "1.0.0", seamdeck: "0.1.0", host: "web", transport: "web", features: opts.compound ? ["work", "compound"] : ["work"], capabilities: { write: opts.write } };
           case "work.config.get":
             return { connections: opts.connections ?? [conn], views: opts.views ?? [issuesView, mrsView], active: null, hosts: {} };
           case "work.config.import":
@@ -158,36 +155,11 @@ function fakeCore(opts: {
               return opts.onList(path, params.listCache, output);
             return { output };
           }
-          case "insight.forRef": {
-            const check = { id: "CHK-CA-01", text: "TTL is 60 s", layer: "be", how: "unit test", status: "not_verified", evidence: [], covers: ["src/auth/**"] };
-            const insight = { version: 1, topic: "CA", refs: ["app!5"], brief: { goal: "Cache sessions" }, checks: [check], open_items: [], decisions: [] };
-            const topics = params.ref === "app!5" && !opts.noTopic ? [{ file: "cache/insight.json", dir: "cache", insight, warnings: [], diagrams: [], diagramsOmitted: 0 }] : [];
-            return { ref: params.ref, topics };
-          }
-          case "insight.gate":
-            gates.push(params);
-            if (!params.topic) return { ok: false, topic: null, reason: "no topic names app!5", candidates: [] };
-            return {
-              ok: false,
-              mode: "full",
-              topic: "CA",
-              file: "docs/insights/cache/insight.json",
-              changed: 1,
-              base: params.base ?? null,
-              merge_base: null,
-              head: null,
-              checks: { pass: 0, fail: 0, not_verified: 1, touched: [], stale: [] },
-              violations: [{ rule: "diff.uncovered", message: "1 changed file no check covers", fix: "add covers to a check", ids: [], files: params.files }],
-              warnings: [{ rule: "check.unverified", message: "CHK-CA-01 is not verified", fix: "run it and record evidence", ids: ["CHK-CA-01"] }],
-            };
-          case "insight.shipPrompt":
+          case "compound.forRef":
+            return { records: [] };
+          case "compound.shipPrompt":
             ships.push(params);
-            return { text: `Ship ${params.ref}`, topic: null };
-          case "insight.export":
-            return { text: "| id | status |" };
-          case "insight.coverage":
-            coverage.push(params);
-            return { topics: ["CA"], known: true, files: 1, uncovered: params.files, covered: [] };
+            return { text: `Ship ${params.ref}` };
           case "work.config.set":
             if (params.dryRun) return { problems: [] };
             saved.push(params);
@@ -199,11 +171,11 @@ function fakeCore(opts: {
       return r as T;
     },
     openUrl: () => undefined,
-    project: () => (opts.insight ? "/repo" : null),
+    project: () => (opts.compound ? "/repo" : null),
     locale: () => "en",
     ...(opts.legacy ? { legacyWork: async () => opts.legacy ?? null } : {}),
   };
-  return { host, issue, mr, writes, bodies, calls, paths, saved, coverage, gates, ships };
+  return { host, issue, mr, writes, bodies, calls, paths, saved, ships };
 }
 
 function renderApp(host: HostPort, hash: string) {
@@ -681,31 +653,8 @@ describe("Work view: plugin parity", () => {
     expect(await within(drawer).findByText("Cache the session")).toBeTruthy();
   });
 
-  it("P2i: the MR drawer shows one gate strip for the MR's own files against its target branch", async () => {
-    const { host, gates } = fakeCore({ write: false, insight: true });
-    renderApp(host, "#/v/v2?open=7%3A5");
-    const drawer = await screen.findByRole("complementary", { name: "app!5" });
-    const strip = await within(drawer).findByText("1 violations · 1 warnings");
-    expect(within(drawer).getByText("Gate not OK")).toBeTruthy();
-    expect(gates[0]).toMatchObject({ project: "/repo", topic: "cache", files: ["src/cache.ts"], base: "origin/main" });
-    fireEvent.click(strip);
-    expect(within(drawer).getByText("diff.uncovered")).toBeTruthy();
-    expect(within(drawer).getByText("add covers to a check")).toBeTruthy();
-    expect(within(drawer).getByText("src/cache.ts", { selector: ".sd-ins-cov-list li" })).toBeTruthy();
-    expect(within(drawer).getByText("check.unverified")).toBeTruthy();
-  });
-
-  it("P2i: no topic for the MR shows the gate's reason, muted, not red", async () => {
-    const { host } = fakeCore({ write: false, insight: true, noTopic: true });
-    renderApp(host, "#/v/v2?open=7%3A5");
-    const drawer = await screen.findByRole("complementary", { name: "app!5" });
-    const note = await within(drawer).findByText("Gate: no topic names app!5");
-    expect(note.className).toContain("sd-muted");
-    expect(within(drawer).queryByText("Gate not OK")).toBeNull();
-  });
-
   it("P2j: Ship with agent puts the brief in the composer and never sends", async () => {
-    const base = fakeCore({ write: false, insight: true });
+    const base = fakeCore({ write: false, compound: true });
     const chat: string[] = [];
     const host = { ...base.host, addToChat: async (text: string) => void chat.push(text) };
     renderApp(host, "#/v/v1?open=1");

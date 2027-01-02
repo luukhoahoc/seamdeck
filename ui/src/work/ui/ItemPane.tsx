@@ -3,8 +3,7 @@ import { useCallback, useMemo } from "react";
 import { useHost } from "../../host/context";
 import { useT } from "../../i18n";
 import { CompoundForRef } from "../../insight/CompoundForRef";
-import { InsightForRef } from "../../insight/InsightForRef";
-import { useProject } from "../../insight/InsightPage";
+import { useProject } from "../../core/project";
 import { MarkdownContext } from "../../kit/Markdown";
 import { ItemFacts } from "../../release/ItemFacts";
 import { commentOps } from "../comments";
@@ -17,7 +16,7 @@ import { uploaderFor } from "../upload";
 import { IssueDrawer } from "./IssueDrawer";
 import { MrDrawer, type MrTab } from "./ReviewDrawers";
 
-/** How a topic's `refs` may name this item: the full path, its short form, the key. */
+/** How a record may name this item: the full path, its short form, the key. */
 export function issueRefs(x: Ticket): string[] {
   const full = fullRef(x.raw);
   const tail = full.split("/").pop() ?? "";
@@ -25,9 +24,6 @@ export function issueRefs(x: Ticket): string[] {
 }
 export const mrRefs = (m: Mr): string[] => [...new Set([m.key, fullRef(m.raw)].filter(Boolean))];
 const fullRef = (raw: unknown) => String((raw as { references?: { full?: string } } | undefined)?.references?.full ?? "");
-
-const changedPaths = (ds: Array<Record<string, unknown>>) =>
-  ds.map((d) => String((d.deleted_file ? d.old_path : d.new_path) ?? d.filename ?? d.old_path ?? "")).filter(Boolean);
 
 /**
  * One issue or merge request in its drawer, with every client it needs built from the target. The
@@ -83,14 +79,14 @@ export function ItemPane(props: {
         onChange={onChange}
         onMove={props.onMove ?? (async () => undefined)}
         facts={<ItemFacts target={target} item={item} />}
-        extra={(x) => (compound ? project ? <CompoundForRef project={project} refs={issueRefs(x)} /> : null : <InsightForRef refs={issueRefs(x)} />)}
+        extra={(x) => (compound && project ? <CompoundForRef project={project} refs={issueRefs(x)} /> : null)}
         subject={bodySubject(target, "issue", ticket.raw, ticket.id)}
         upload={uploadFor(ticket.id)}
         ship={
-          project
+          compound && project
             ? (x) =>
                 host
-                  .invoke<{ text: string }>(compound ? "compound.shipPrompt" : "insight.shipPrompt", { project, ref: issueRefs(x)[0] ?? x.key, url: x.url, title: x.title })
+                  .invoke<{ text: string }>("compound.shipPrompt", { project, ref: issueRefs(x)[0] ?? x.key, url: x.url, title: x.title })
                   .then((r) => r.text)
             : undefined
         }
@@ -108,18 +104,7 @@ export function ItemPane(props: {
         subject={(m) => bodySubject(target, "mr", m.raw, m.id)}
         upload={uploadFor(item.mr.id)}
         facts={<ItemFacts target={target} item={item} />}
-        extra={(m) =>
-          compound ? (
-            project ? <CompoundForRef project={project} refs={mrRefs(m)} /> : null
-          ) : (
-            <InsightForRef
-              refs={mrRefs(m)}
-              head={m.sha}
-              mr={{ key: m.key, branch: m.source, sha: m.sha, url: m.url, target: m.target }}
-              files={() => review.diffs(m.id).then(changedPaths)}
-            />
-          )
-        }
+        extra={(m) => (compound && project ? <CompoundForRef project={project} refs={mrRefs(m)} /> : null)}
       />
     );
   }

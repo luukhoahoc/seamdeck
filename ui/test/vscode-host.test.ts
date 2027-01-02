@@ -15,11 +15,11 @@ describe("VS Code HostPort", () => {
   it("routes initialization, core RPC, project updates, and navigation over messages", async () => {
     const { host, postMessage, send, initialize } = createBridge();
     expect(postMessage).toHaveBeenCalledWith({ type: "ready" });
-    const result = host.invoke<{ ok: boolean }>("insight.read", { project: "/repo" });
+    const result = host.invoke<{ ok: boolean }>("compound.list", { project: "/repo" });
     initialize();
     await Promise.resolve();
     expect(window.location.hash).toBe("#/insight");
-    expect(postMessage).toHaveBeenCalledWith({ type: "rpc", id: 1, method: "insight.read", params: { project: "/repo" } });
+    expect(postMessage).toHaveBeenCalledWith({ type: "rpc", id: 1, method: "compound.list", params: { project: "/repo" } });
     send({ type: "reply", id: 1, result: { ok: true } });
     await expect(result).resolves.toEqual({ ok: true });
 
@@ -48,7 +48,7 @@ describe("VS Code HostPort", () => {
   });
   it("preserves core errors and restricts external actions", async () => {
     const { host, postMessage, send, initialize } = createBridge();
-    const result = host.invoke("insight.read");
+    const result = host.invoke("compound.list");
     const rejection = expect(result).rejects.toMatchObject({ code: 17, kind: "ReadOnly", message: "denied" });
     initialize();
     await Promise.resolve();
@@ -58,9 +58,9 @@ describe("VS Code HostPort", () => {
     host.openUrl("javascript:alert(1)", true);
     host.openUrl("https://example.test", true);
     host.openFile("../secret");
-    host.openFile("docs/insights/topic.md", 4);
+    host.openFile("docs/why/topic.md", 4);
     expect(postMessage).toHaveBeenCalledWith({ type: "openUrl", url: "https://example.test" });
-    expect(postMessage).toHaveBeenCalledWith({ type: "openFile", path: "docs/insights/topic.md", line: 4 });
+    expect(postMessage).toHaveBeenCalledWith({ type: "openFile", path: "docs/why/topic.md", line: 4 });
     expect(postMessage).not.toHaveBeenCalledWith({ type: "openFile", path: "../secret" });
   });
 });

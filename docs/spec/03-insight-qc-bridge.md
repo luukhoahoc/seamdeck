@@ -1,6 +1,6 @@
 # Insight v2: check có ID ổn định, kết quả QC đi qua GitLab, mỗi QC giữ nguyên tool của mình
 
-Người viết: An (BA). Ngày 2026-12-10. Trạng thái: **Accepted**. Tiếp nối `02-insight-redesign.md`.
+Người viết: An (BA). Ngày 2026-12-10. Trạng thái: **Ngừng dùng từ 2027-01-02**, sổ Insight đã gỡ khỏi code; giữ lại để tra lịch sử. Tiếp nối `02-insight-redesign.md`.
 Đã chốt: **DI-1** bỏ test case từng bước. **DI-2** commit vào `docs/insights/` cho cả team thấy.
 Input mới: **DI-5** QC của team lưu test case ở nhiều chỗ khác nhau (Lark, Google Sheet, GitLab, Notion, Obsidian…).
 Cách làm: 3 skill. `business-analysis` lo flow, rule, AC. `creative-ideation` dùng TRIZ của Altshuller để gỡ mâu thuẫn. `engineering-craft` lo one-way door, deep module, blue team, rollout. Thêm `business-analyst` để đặt KPI.

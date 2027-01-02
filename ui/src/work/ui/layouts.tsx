@@ -11,8 +11,6 @@ import {
   RefreshCw,
   User,
 } from "lucide-react";
-import { ProofChip } from "../../insight/ProofChip";
-import type { TopicSummary } from "../../insight/overview";
 import {
   type KeyboardEvent,
   memo,
@@ -147,7 +145,6 @@ const IssueRow = memo(function IssueRow(props: {
   onOpen: (id: string) => void;
   showRepo: boolean;
   cols: Cols;
-  proof: TopicSummary | null;
 }) {
   const t = useT();
   const { it, cols } = props;
@@ -184,7 +181,6 @@ const IssueRow = memo(function IssueRow(props: {
         </span>
       </span>
       <span className="sd-row-side">
-        {props.proof ? <ProofChip s={props.proof} /> : null}
         {cols.milestone ? (
           <span
             className="sd-cell sd-cell-ms sd-hide-narrow"
@@ -264,7 +260,6 @@ export function IssueList(props: {
   cursor: string | null;
   onOpen: (id: string) => void;
   showRepo: boolean;
-  proof?: (it: Issue) => TopicSummary | null;
 }) {
   const t = useT();
   const cols = useMemo(
@@ -297,7 +292,6 @@ export function IssueList(props: {
                     onOpen={props.onOpen}
                     showRepo={props.showRepo && props.by !== "project"}
                     cols={cols}
-                    proof={props.proof?.(it) ?? null}
                   />
                 ))}
           </section>
@@ -351,7 +345,6 @@ export function IssueBoard(props: {
   showRepo: boolean;
   onOpen: (id: string) => void;
   onMove: (it: Issue, column: string) => void;
-  proof?: (it: Issue) => TopicSummary | null;
 }) {
   const t = useT();
   const [drag, setDrag] = useState<string | null>(null);
@@ -359,10 +352,6 @@ export function IssueBoard(props: {
   const movable = props.write && props.by === "status";
   const cols = props.groups.map((g) => g.key);
   const [limit, setLimit] = useState<Record<string, number>>({});
-  const proof = (it: Issue) => {
-    const s = props.proof?.(it);
-    return s ? <ProofChip s={s} /> : null;
-  };
 
   const onKey = (e: KeyboardEvent, it: Issue) => {
     if (
@@ -463,7 +452,6 @@ export function IssueBoard(props: {
                       />
                     ) : null}
                     <CardKey it={it} showRepo={props.showRepo} />
-                    {proof(it)}
                     {props.busy.has(it.id) ? (
                       <RefreshCw
                         className="sd-icon sd-icon-xs sd-spin"
@@ -793,7 +781,6 @@ const MrRow = memo(function MrRow(props: {
   onOpen: (id: string) => void;
   showStatus: boolean;
   showRepo: boolean;
-  proof: TopicSummary | null;
 }) {
   const t = useT();
   const { m } = props;
@@ -829,7 +816,6 @@ const MrRow = memo(function MrRow(props: {
         </span>
       </span>
       <span className="sd-row-side">
-        {props.proof ? <ProofChip s={props.proof} /> : null}
         {props.showStatus ? (
           <span className={`sd-pill sd-tone-${m.tone} sd-hide-narrow`}>
             {statusText(t, "mr.status", m.status)}
@@ -881,7 +867,6 @@ export function MrList(props: {
   cursor: string | null;
   onOpen: (id: string) => void;
   showRepo: boolean;
-  proof?: (m: MrView) => TopicSummary | null;
 }) {
   const t = useT();
   return (
@@ -920,7 +905,6 @@ export function MrList(props: {
                     onOpen={props.onOpen}
                     showStatus={props.by !== "status"}
                     showRepo={props.showRepo}
-                    proof={props.proof?.(m) ?? null}
                   />
                 ))}
           </section>

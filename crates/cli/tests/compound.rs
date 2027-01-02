@@ -18,7 +18,7 @@ fn cli(root: &Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn help_prefers_compound_navigation_and_does_not_advertise_legacy_commands() {
+fn help_lists_compound_navigation_and_the_old_ledger_commands_are_gone() {
     let dir = tempfile::tempdir().unwrap();
     let help = cli(dir.path(), &["--help"]);
     let listed = |name: &str| {
@@ -29,43 +29,17 @@ fn help_prefers_compound_navigation_and_does_not_advertise_legacy_commands() {
         assert!(listed(name), "{name}");
     }
     for name in [
-        "validate", "schema", "gate", "init", "export", "flow", "verify", "guards", "evidence",
+        "validate", "gate", "init", "export", "flow", "verify", "guards", "evidence",
     ] {
         assert!(!listed(name), "{name}");
-    }
-}
-
-#[test]
-fn default_binary_refuses_legacy_commands_without_a_write() {
-    let dir = tempfile::tempdir().unwrap();
-    for args in [
-        &["validate"][..],
-        &["init"][..],
-        &["gate"][..],
-        &["prompt", "--ref", "#1", "--mode", "full"][..],
-    ] {
-        let result = Command::new(env!("CARGO_BIN_EXE_seamdeck"))
+        let gone = Command::new(env!("CARGO_BIN_EXE_seamdeck"))
             .current_dir(dir.path())
-            .env_remove("SEAMDECK_LEGACY_INSIGHT")
-            .args(args)
+            .env("SEAMDECK_LEGACY_INSIGHT", "1")
+            .arg(name)
             .output()
             .unwrap();
-        assert_eq!(result.status.code(), Some(2), "{args:?}");
-        assert!(
-            String::from_utf8_lossy(&result.stderr)
-                .contains("legacy Insight commands are disabled"),
-            "{args:?}"
-        );
+        assert_eq!(gone.status.code(), Some(2), "{name}");
     }
-    let legacy = Command::new(env!("CARGO_BIN_EXE_seamdeck"))
-        .current_dir(dir.path())
-        .env_remove("SEAMDECK_LEGACY_INSIGHT")
-        .args(["call", "insight.read", "{}"])
-        .output()
-        .unwrap();
-    let failure: serde_json::Value = serde_json::from_slice(&legacy.stderr).unwrap();
-    assert_eq!(failure["code"], -32601);
-    assert!(!dir.path().join("docs").exists());
 }
 
 #[test]

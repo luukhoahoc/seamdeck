@@ -117,7 +117,9 @@ pub struct View {
 pub struct HostSettings {
     #[serde(default)]
     pub write: bool,
-    #[serde(default)]
+    /// Retired. Files written by 0.10 and older still carry it, and unknown keys are refused.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
     pub insight_delete: bool,
 }
 

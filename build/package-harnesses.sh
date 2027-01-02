@@ -24,24 +24,19 @@ else
   cargo build --release --locked --bin seamdeck --manifest-path "$ROOT/Cargo.toml"
 fi
 (cd "$ROOT/ui" && node scripts/build.mjs && node scripts/build-mcp-app.mjs)
-BIN="${SEAMDECK_BIN:-$ROOT/target/release/seamdeck}"; HTML="$ROOT/ui/dist/mcp-app/insight.html"; APP_HTML="$ROOT/ui/dist/mcp-app/seamdeck.html"; MERMAID_JS="$ROOT/ui/dist/mcp-app/mermaid.js"
-[[ -x "$BIN" && -s "$HTML" && -s "$APP_HTML" && -s "$MERMAID_JS" && -s "$ROOT/ui/dist/hermes/seamdeck/desktop/plugin.js" ]] || { echo 'CLI or MCP App HTML missing; build failed' >&2; exit 1; }
+BIN="${SEAMDECK_BIN:-$ROOT/target/release/seamdeck}"; APP_HTML="$ROOT/ui/dist/mcp-app/seamdeck.html"
+[[ -x "$BIN" && -s "$APP_HTML" && -s "$ROOT/ui/dist/hermes/seamdeck/desktop/plugin.js" ]] || { echo 'CLI or MCP App HTML missing; build failed' >&2; exit 1; }
 mkdir -m 0700 "$OUT"
-mkdir -p "$OUT/antigravity/bin" "$OUT/antigravity/assets" "$OUT/t3code" "$OUT/claude-desktop/server" "$OUT/claude-code"
+mkdir -p "$OUT/antigravity/bin" "$OUT/antigravity/assets" "$OUT/claude-desktop/server" "$OUT/claude-code"
 install -m 0755 "$BIN" "$OUT/antigravity/bin/seamdeck"
 install -m 0644 "$APP_HTML" "$OUT/antigravity/assets/app.html"
-install -m 0644 "$MERMAID_JS" "$OUT/antigravity/assets/mermaid.js"
 install -m 0644 "$ROOT/hosts/codex/plugin/assets/logo.svg" "$OUT/antigravity/assets/logo.svg"
-install -m 0755 "$BIN" "$OUT/t3code/seamdeck"
-install -m 0644 "$HTML" "$OUT/t3code/insight.html"
 install -m 0755 "$BIN" "$OUT/claude-desktop/server/seamdeck"
 install -m 0644 "$APP_HTML" "$OUT/claude-desktop/server/app.html"
-install -m 0644 "$MERMAID_JS" "$OUT/claude-desktop/server/mermaid.js"
 mkdir -p "$OUT/hermes"
 cp -R "$ROOT/ui/dist/hermes/seamdeck" "$OUT/hermes/seamdeck"
 install -m 0755 "$BIN" "$OUT/claude-code/seamdeck"
 install -m 0644 "$APP_HTML" "$OUT/claude-code/app.html"
-install -m 0644 "$MERMAID_JS" "$OUT/claude-code/mermaid.js"
 cp -R "$ROOT/hosts/claude-code/.claude-plugin" "$ROOT/hosts/claude-code/.mcp.json" "$ROOT/hosts/claude-code/README.md" "$ROOT/hosts/claude-code/hooks" "$ROOT/hosts/claude-code/skills" "$OUT/claude-code/"
 node - "$OUT/claude-code/.mcp.json" <<'NODE'
 const fs = require('node:fs');
@@ -64,7 +59,6 @@ mkdir -p "$OUT/codex-plugin/.agents/plugins" "$OUT/codex-plugin/seamdeck/bin" "$
 cp -R "$ROOT/hosts/codex/plugin/." "$OUT/codex-plugin/seamdeck/"
 install -m 0755 "$BIN" "$OUT/codex-plugin/seamdeck/bin/seamdeck"
 install -m 0644 "$APP_HTML" "$OUT/codex-plugin/seamdeck/assets/app.html"
-install -m 0644 "$MERMAID_JS" "$OUT/codex-plugin/seamdeck/assets/mermaid.js"
 sed 's#"./hosts/codex/plugin"#"./seamdeck"#' "$ROOT/.agents/plugins/marketplace.json" >"$OUT/codex-plugin/.agents/plugins/marketplace.json"
 node - "$OUT/codex-plugin/seamdeck/.mcp.json" <<'NODE'
 const fs = require('node:fs');
@@ -87,4 +81,3 @@ npx --yes @anthropic-ai/mcpb@2.1.2 validate "$OUT/claude-desktop/manifest.json"
 npx --yes @anthropic-ai/mcpb@2.1.2 pack "$OUT/claude-desktop" "$OUT/seamdeck.mcpb"
 if command -v agy >/dev/null; then agy plugin validate --strict "$OUT/antigravity"; else echo 'agy unavailable: skipped strict Antigravity validation' >&2; fi
 printf 'Bundles: %s\n' "$OUT"
-printf 'T3 Code recipe uses CLI+HTML at %s; app integration via provider-configured Codex/Claude Code (not T3-native app rendering).\n' "$OUT/t3code"

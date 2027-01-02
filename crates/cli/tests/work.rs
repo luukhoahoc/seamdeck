@@ -40,7 +40,6 @@ impl Env {
     fn cmd(&self) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_seamdeck"));
         c.env_clear()
-            .env("SEAMDECK_LEGACY_INSIGHT", "1")
             .env("HOME", self._dir.path())
             .env("XDG_CONFIG_HOME", &self.config_home)
             .env("XDG_STATE_HOME", &self.state_home)
@@ -114,7 +113,7 @@ fn ac_w01_w03_write_runs_only_on_the_host_where_the_user_turned_it_on() {
     assert!(o.status.success());
     assert_eq!(
         String::from_utf8_lossy(&o.stdout).trim(),
-        "hermes: write on, insight-delete off"
+        "hermes: write on"
     );
 
     let o = env.call("codex", "work.cli", write.clone());
@@ -160,10 +159,7 @@ fn settings_page_changes_capabilities_only_through_host_set_and_every_change_is_
         json!({"host": "codex", "write": true}),
     );
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(
-        json_of(&o.stdout),
-        json!({"host": "codex", "write": true, "insightDelete": false})
-    );
+    assert_eq!(json_of(&o.stdout), json!({"host": "codex", "write": true}));
     let ping = json_of(&env.call("codex", "ping", json!({})).stdout);
     assert_eq!(ping["capabilities"]["write"], true);
     let hosts = json_of(&env.call("web", "work.config.get", json!({})).stdout)["hosts"].clone();
@@ -366,40 +362,45 @@ fn http_errors_never_echo_the_token_and_writes_need_the_capability() {
 }
 
 #[test]
-fn insight_commands_through_the_contract() {
+fn a_read_only_host_cannot_record_and_the_old_ledger_commands_are_gone() {
     let env = Env::new();
-    let demo = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/insight-demo")
-        .canonicalize()
-        .unwrap();
-    let project = demo.to_str().unwrap();
-    let o = env.call("web", "insight.read", json!({"project": project}));
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let v = json_of(&o.stdout);
-    assert_eq!(v["topics"].as_array().unwrap().len(), 3);
-    assert_eq!(v["errors"].as_array().unwrap().len(), 1);
-
-    // AC-I10: read-only host cannot delete, and nothing is touched
-    let o = env.call(
-        "web",
-        "insight.delete",
-        json!({"project": project, "path": "csv-export/insight.json"}),
-    );
-    assert_eq!(json_of(&o.stderr)["code"], -32001);
-    assert!(demo.join("docs/insights/csv-export/insight.json").exists());
-
-    let o = env.call("web", "insight.read", json!({"project": "relative/path"}));
-    assert_eq!(json_of(&o.stderr)["data"]["kind"], "InvalidCommand");
+    let repo = tempfile::tempdir().unwrap();
+    let project = repo.path().canonicalize().unwrap();
     let ping = json_of(&env.call("web", "ping", json!({})).stdout);
     assert_eq!(
         ping["features"],
         json!(["work", "insight", "compound", "release"])
     );
+    assert_eq!(ping["capabilities"], json!({"write": false}));
     let out = env.call(
         "web",
         "compound.record",
         json!({"project": project, "draft": {}}),
     );
     assert_eq!(json_of(&out.stderr)["code"], -32001);
-    assert!(!demo.join("docs/why").exists());
+    assert!(!project.join("docs").exists());
+    for gone in ["insight.read", "insight.delete", "insight.approve"] {
+        let out = env.call("web", gone, json!({"project": project}));
+        assert_eq!(json_of(&out.stderr)["code"], -32601, "{gone}");
+    }
+}
+
+/// `work.json` written by 0.10 still says `insightDelete`; it loads, and the next save drops it.
+#[test]
+fn a_work_json_with_the_retired_switch_still_loads() {
+    let env = Env::new();
+    fs::create_dir_all(env.work_json().parent().unwrap()).unwrap();
+    let old = json!({"version": 1, "hosts": {"codex": {"write": true, "insightDelete": true}}});
+    fs::write(env.work_json(), old.to_string()).unwrap();
+    let ping = json_of(&env.call("codex", "ping", json!({})).stdout);
+    assert_eq!(ping["capabilities"]["write"], true);
+    let set = env.call(
+        "web",
+        "work.host.set",
+        json!({"host": "web", "write": true}),
+    );
+    assert!(set.status.success());
+    let saved = fs::read_to_string(env.work_json()).unwrap();
+    assert!(!saved.contains("insightDelete"), "{saved}");
+    assert!(saved.contains("codex"), "{saved}");
 }

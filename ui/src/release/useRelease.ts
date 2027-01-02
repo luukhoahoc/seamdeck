@@ -2,7 +2,7 @@ import type { Connection } from "@schema/Connection";
 import type { View } from "@schema/View";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useHost } from "../host/context";
-import { useProject } from "../insight/InsightPage";
+import { useProject } from "../core/project";
 import { placeTarget } from "../today/inbox";
 import { runner } from "../work/transport";
 import { errText } from "../work/ui/drawer";

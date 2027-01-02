@@ -1,32 +1,24 @@
-//! `seamdeck init` and `seamdeck map`: the repo's source base for Insight, and a code map people
-//! and agents read instead of crawling the tree (spec 07).
+//! `seamdeck map`: a code map people and agents read instead of crawling the tree (spec 07).
 //!
-//! `init` scans the files git knows (tracked and untracked, minus ignored), sorts each into
-//! source / test / docs / config / generated / asset, finds modules by their manifest, and writes
-//! two files under `docs/insights/`:
-//!
-//! - `base.json`: the source base, for tools. `purpose` of a module and `ignore` are the user's:
-//!   a run keeps them, so they are edited there.
-//! - `MAP.md`: the same as a page for people.
-//!
-//! `map` prints the base in other shapes (compact text for an agent's context, a tree, Markdown,
-//! JSON) or one module in detail. Nothing here reaches the network, and a run on an unchanged
-//! repo writes the same bytes (no timestamps), so `init --check` can run in CI.
+//! It scans the files git knows (tracked and untracked, minus ignored), sorts each into source /
+//! test / docs / config / generated / asset, finds modules by their manifest, and prints the
+//! result as compact text, a tree, Markdown, JSON, or one module in detail. Nothing is stored and
+//! nothing here reaches the network.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::repo::list_files;
-use crate::scan::{DEFAULT_ROOT, INSIGHT_FILE, MAX_FILE_BYTES};
 
-pub const BASE_FILE: &str = "base.json";
-pub const MAP_FILE: &str = "MAP.md";
+/// Records of the retired Insight ledger; they are data, not code or docs to read.
+const OLD_RECORDS: &str = "docs/insights/";
+/// Files above this size are not read.
+const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 /// Above this many files the scan stops counting lines (names are still sorted).
 const LINE_COUNT_LIMIT: usize = 50_000;
 // ── The source base ───────────────────────────────────────────────────────
@@ -38,12 +30,9 @@ pub struct Base {
     pub name: String,
     /// Where each kind of file lives, as path prefixes ending in `/` (or a single file).
     pub roots: Roots,
-    /// The user's: globs or path prefixes left out of every scan (`legacy/`, `**/*.gen.ts`).
-    pub ignore: Vec<String>,
     pub totals: Totals,
     pub modules: Vec<Module>,
     pub docs: Vec<Doc>,
-    pub topics: Vec<TopicRef>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -108,14 +97,6 @@ pub struct Doc {
     pub title: String,
     /// readme, agents, spec, decision, plan, guide, changelog, other.
     pub kind: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TopicRef {
-    pub dir: String,
-    pub topic: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub goal: Option<String>,
 }
 
 // ── Classifying files ─────────────────────────────────────────────────────
@@ -308,30 +289,6 @@ fn count_lines(path: &Path) -> u64 {
         _ => 0,
     }
 }
-
-fn ignore_set(globs: &[String]) -> GlobSet {
-    let mut b = GlobSetBuilder::new();
-    for g in globs {
-        let g = g.trim();
-        if g.is_empty() {
-            continue;
-        }
-        // "legacy/" or "legacy" means the folder and everything in it.
-        let pat = if g.ends_with('/') {
-            format!("{g}**")
-        } else if !g.contains(['*', '?', '[']) {
-            format!("{{{g},{g}/**}}")
-        } else {
-            g.to_owned()
-        };
-        if let Ok(glob) = Glob::new(&pat) {
-            b.add(glob);
-        }
-    }
-    b.build().unwrap_or_else(|_| GlobSet::empty())
-}
-
-// ── Manifests ─────────────────────────────────────────────────────────────
 
 const MANIFESTS: [&str; 15] = [
     "Cargo.toml",
@@ -644,28 +601,11 @@ fn child_dir(path: &str, dir: &str) -> Option<String> {
     })
 }
 
-/// Scan `root` with the user's `ignore` globs and `purposes` kept from an earlier base.
-pub fn scan(root: &Path, previous: Option<&Base>) -> Base {
-    scan_inner(root, previous, true)
-}
-
-/// Live code map, without consulting or including legacy Insight files.
-pub fn scan_current(root: &Path) -> Base {
-    scan_inner(root, None, false)
-}
-
-fn scan_inner(root: &Path, previous: Option<&Base>, legacy: bool) -> Base {
-    let ignore: Vec<String> = previous.map(|b| b.ignore.clone()).unwrap_or_default();
-    let skip = ignore_set(&ignore);
-    let own = [
-        format!("{DEFAULT_ROOT}/{BASE_FILE}"),
-        format!("{DEFAULT_ROOT}/{MAP_FILE}"),
-    ];
+/// The code map of `root` as it is now.
+pub fn scan(root: &Path) -> Base {
     let paths: Vec<String> = list_files(root)
         .into_iter()
-        .filter(|p| {
-            !skip.is_match(p) && !own.contains(p) && (legacy || !p.starts_with("docs/insights/"))
-        })
+        .filter(|p| !p.starts_with(OLD_RECORDS))
         .collect();
     let count_ok = paths.len() <= LINE_COUNT_LIMIT;
     let files: Vec<FileInfo> = paths
@@ -720,14 +660,6 @@ fn scan_inner(root: &Path, previous: Option<&Base>, legacy: bool) -> Base {
         module_dirs.entry(".".to_owned()).or_default();
     }
 
-    let prev_purpose = |path: &str| -> Option<String> {
-        previous?
-            .modules
-            .iter()
-            .find(|m| m.path == path)?
-            .purpose
-            .clone()
-    };
     let present: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
     let repo_name = root
         .file_name()
@@ -856,18 +788,17 @@ fn scan_inner(root: &Path, previous: Option<&Base>, legacy: bool) -> Base {
             })
             .unwrap_or_default();
 
-        let purpose = prev_purpose(dir).or_else(|| {
-            m.and_then(|m| m.description.clone())
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| clip(s.trim(), 200))
-                .or_else(|| {
-                    ["README.md", "readme.md", "README"]
-                        .iter()
-                        .map(|r| rel(r))
-                        .find(|r| present.contains(r.as_str()))
-                        .and_then(|r| readme_purpose(&read_head(&root.join(r), 64 * 1024)))
-                })
-        });
+        let purpose = m
+            .and_then(|m| m.description.clone())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| clip(s.trim(), 200))
+            .or_else(|| {
+                ["README.md", "readme.md", "README"]
+                    .iter()
+                    .map(|r| rel(r))
+                    .find(|r| present.contains(r.as_str()))
+                    .and_then(|r| readme_purpose(&read_head(&root.join(r), 64 * 1024)))
+            });
 
         modules.push(Module {
             path: dir.clone(),
@@ -898,14 +829,10 @@ fn scan_inner(root: &Path, previous: Option<&Base>, legacy: bool) -> Base {
             .then_with(|| a.path.cmp(&b.path))
     });
 
-    // Docs, minus Insight's own topic files.
-    let insight_prefix = format!("{DEFAULT_ROOT}/");
     let mut docs: Vec<Doc> = files
         .iter()
         .filter(|f| {
-            f.kind == Kind::Docs
-                && !f.path.starts_with(&insight_prefix)
-                && matches!(ext(&f.path).as_str(), "md" | "mdx" | "rst" | "adoc")
+            f.kind == Kind::Docs && matches!(ext(&f.path).as_str(), "md" | "mdx" | "rst" | "adoc")
         })
         .map(|f| {
             let text = read_head(&root.join(&f.path), 16 * 1024);
@@ -928,12 +855,6 @@ fn scan_inner(root: &Path, previous: Option<&Base>, legacy: bool) -> Base {
             })
             .then_with(|| a.path.cmp(&b.path))
     });
-
-    let topics = if legacy {
-        topics(root, &paths)
-    } else {
-        Vec::new()
-    };
 
     let mut langs: BTreeMap<&str, (u32, u64)> = BTreeMap::new();
     for f in &files {
@@ -965,21 +886,8 @@ fn scan_inner(root: &Path, previous: Option<&Base>, legacy: bool) -> Base {
         roots: Roots {
             source: roots_of(&files, Kind::Source),
             tests: roots_of(&files, Kind::Test),
-            docs: roots_of(
-                &files
-                    .iter()
-                    .filter(|f| !f.path.starts_with(&insight_prefix))
-                    .map(|f| FileInfo {
-                        path: f.path.clone(),
-                        kind: f.kind,
-                        lang: f.lang,
-                        lines: 0,
-                    })
-                    .collect::<Vec<_>>(),
-                Kind::Docs,
-            ),
+            docs: roots_of(&files, Kind::Docs),
         },
-        ignore,
         totals: Totals {
             files: files.len() as u32,
             source: n(Kind::Source),
@@ -990,7 +898,6 @@ fn scan_inner(root: &Path, previous: Option<&Base>, legacy: bool) -> Base {
         },
         modules,
         docs,
-        topics,
     }
 }
 
@@ -1059,107 +966,10 @@ fn roots_in(files: &[&FileInfo], prefix: &str, depth: usize, kind: Kind, out: &m
     }
 }
 
-fn topics(root: &Path, paths: &[String]) -> Vec<TopicRef> {
-    let prefix = format!("{DEFAULT_ROOT}/");
-    let mut out: Vec<TopicRef> = paths
-        .iter()
-        .filter_map(|p| {
-            let rest = p.strip_prefix(&prefix)?;
-            let (dir, file) = rest.split_once('/')?;
-            (file == INSIGHT_FILE).then_some((dir, p))
-        })
-        .filter_map(|(dir, p)| {
-            let v: Value = serde_json::from_str(&read_head(&root.join(p), MAX_FILE_BYTES)).ok()?;
-            Some(TopicRef {
-                dir: dir.to_owned(),
-                topic: v["topic"].as_str()?.to_owned(),
-                goal: v["brief"]["goal"]
-                    .as_str()
-                    .map(|g| clip(g.lines().next().unwrap_or(g).trim(), 160)),
-            })
-        })
-        .collect();
-    out.sort_by(|a, b| a.dir.cmp(&b.dir));
-    out
-}
-
-// ── Reading and writing ───────────────────────────────────────────────────
-
-pub fn base_path(root: &Path) -> PathBuf {
-    root.join(DEFAULT_ROOT).join(BASE_FILE)
-}
-
-pub fn load(root: &Path) -> Result<Option<Base>, String> {
-    let p = base_path(root);
-    match fs::read_to_string(&p) {
-        Ok(text) => serde_json::from_str(&text)
-            .map(Some)
-            .map_err(|e| format!("{}: {e}", p.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("{}: {e}", p.display())),
-    }
-}
-
 pub fn to_json(base: &Base) -> String {
     let mut s = serde_json::to_string_pretty(base).expect("base serializes");
     s.push('\n');
     s
-}
-
-/// What `init --check` compares: the shape of the repo, not counts that move with every edit.
-fn shape(b: &Base) -> Value {
-    // Modules are listed biggest first; which is bigger is not a change of shape.
-    let mut modules: Vec<&Module> = b.modules.iter().collect();
-    modules.sort_by(|a, b| a.path.cmp(&b.path));
-    serde_json::json!({
-        "roots": b.roots,
-        "ignore": b.ignore,
-        "modules": modules.iter().map(|m| serde_json::json!([m.path, m.name, m.manifest, m.purpose, m.entry, m.deps])).collect::<Vec<_>>(),
-        "docs": b.docs,
-        "topics": b.topics.iter().map(|t| [&t.dir, &t.topic]).collect::<Vec<_>>(),
-    })
-}
-
-/// One run of `init`. `write: false` only reports.
-pub struct InitReport {
-    pub base: Base,
-    /// Files written (or that would be), from the repo root.
-    pub written: Vec<String>,
-    /// Whether the files on disk already matched.
-    pub unchanged: bool,
-    /// For `--check`: the shape on disk matches a fresh scan.
-    pub shape_ok: bool,
-}
-
-pub fn init(root: &Path, write: bool) -> Result<InitReport, String> {
-    let previous = load(root)?;
-    let base = scan(root, previous.as_ref());
-    let json = to_json(&base);
-    let md = render_markdown(&base);
-    let dir = root.join(DEFAULT_ROOT);
-    let targets = [(BASE_FILE, json), (MAP_FILE, md)];
-    let unchanged = targets
-        .iter()
-        .all(|(f, text)| fs::read_to_string(dir.join(f)).is_ok_and(|old| &old == text));
-    let shape_ok = previous.as_ref().is_some_and(|p| shape(p) == shape(&base));
-    let mut written = Vec::new();
-    for (f, text) in &targets {
-        let rel = format!("{DEFAULT_ROOT}/{f}");
-        if fs::read_to_string(dir.join(f)).is_ok_and(|old| &old == text) {
-            continue;
-        }
-        if write {
-            fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            fs::write(dir.join(f), text).map_err(|e| format!("{rel}: {e}"))?;
-        }
-        written.push(rel);
-    }
-    Ok(InitReport {
-        base,
-        written,
-        unchanged,
-        shape_ok,
-    })
 }
 
 // ── Shapes ────────────────────────────────────────────────────────────────
@@ -1247,21 +1057,7 @@ pub fn render_compact(b: &Base) -> String {
                 .take(25)
                 .count();
         if rest > 0 {
-            s.push_str(&format!("- …{rest} more in {}/{BASE_FILE}\n", DEFAULT_ROOT));
-        }
-    }
-    if !b.topics.is_empty() {
-        s.push_str("insight topics:\n");
-        for t in &b.topics {
-            s.push_str(&format!(
-                "- {} {}{}\n",
-                t.topic,
-                t.dir,
-                t.goal
-                    .as_deref()
-                    .map(|g| format!(": {g}"))
-                    .unwrap_or_default()
-            ));
+            s.push_str(&format!("- …{rest} more: `seamdeck map --format md`\n"));
         }
     }
     s.push_str("more: `seamdeck map --module <path>` for one module's folders and files.\n");
@@ -1278,13 +1074,9 @@ fn or_dash(v: &[String]) -> String {
 
 /// Folders of the whole repo (or one module) with their code files, `depth` levels deep.
 pub fn render_tree(root: &Path, b: &Base, module: Option<&str>, depth: usize) -> String {
-    let skip = ignore_set(&b.ignore);
     let base_dir = module.unwrap_or(".");
     let mut counts: BTreeMap<String, u32> = BTreeMap::new();
-    for p in list_files(root)
-        .iter()
-        .filter(|p| !skip.is_match(p) && under(p, base_dir))
-    {
+    for p in list_files(root).iter().filter(|p| under(p, base_dir)) {
         if !matches!(classify(p), Kind::Source | Kind::Test) {
             continue;
         }
@@ -1348,7 +1140,6 @@ pub fn render_module(root: &Path, b: &Base, path: &str) -> Result<String, String
     if !m.deps.is_empty() {
         s.push_str(&format!("\ndeps: {}", m.deps.join(", ")));
     }
-    let skip = ignore_set(&b.ignore);
     let others: Vec<&str> = b
         .modules
         .iter()
@@ -1357,7 +1148,7 @@ pub fn render_module(root: &Path, b: &Base, path: &str) -> Result<String, String
         .collect();
     let files: Vec<String> = list_files(root)
         .into_iter()
-        .filter(|p| !skip.is_match(p) && under(p, &m.path) && !others.iter().any(|o| under(p, o)))
+        .filter(|p| under(p, &m.path) && !others.iter().any(|o| under(p, o)))
         .filter(|p| matches!(classify(p), Kind::Source | Kind::Test))
         .collect();
     s.push('\n');
@@ -1373,27 +1164,24 @@ pub fn render_module(root: &Path, b: &Base, path: &str) -> Result<String, String
 }
 
 pub fn render_markdown(b: &Base) -> String {
-    let up = "../../"; // MAP.md lives in docs/insights/.
     let mut s = String::new();
     s.push_str(&format!("# Code map: {}\n\n", b.name));
-    s.push_str("<!-- Written by `seamdeck init`. Edit module purposes and `ignore` in base.json, then run it again. -->\n\n");
     s.push_str(&format!(
-        "{} source files and {} test files, {} lines ({}). {} modules, {} docs, {} Insight topics.\n\n",
+        "{} source files and {} test files, {} lines ({}). {} modules, {} docs.\n\n",
         b.totals.source,
         b.totals.tests,
         kilo(b.totals.lines),
         lang_line(b),
         b.modules.len(),
-        b.docs.len(),
-        b.topics.len()
+        b.docs.len()
     ));
     s.push_str("Agents: `seamdeck map` prints this in a few hundred tokens; `seamdeck map --module <path>` lists one module.\n\n");
     s.push_str("## Modules\n\n| Module | Purpose | Language | Files | Lines | Start reading at | Uses |\n|---|---|---|---:|---:|---|---|\n");
     for m in &b.modules {
         let link = if m.path == "." {
-            format!("[{}]({up})", m.name)
+            format!("[{}](.)", m.name)
         } else {
-            format!("[{}]({up}{}/)", m.path, m.path)
+            format!("[{}]({}/)", m.path, m.path)
         };
         s.push_str(&format!(
             "| {link} | {} | {} | {} | {} | {} | {} |\n",
@@ -1403,7 +1191,7 @@ pub fn render_markdown(b: &Base) -> String {
             kilo(m.lines),
             m.entry
                 .iter()
-                .map(|e| format!("[`{}`]({up}{e})", e.rsplit('/').next().unwrap_or(e)))
+                .map(|e| format!("[`{}`]({e})", e.rsplit('/').next().unwrap_or(e)))
                 .collect::<Vec<_>>()
                 .join(" "),
             m.deps
@@ -1417,7 +1205,6 @@ pub fn render_markdown(b: &Base) -> String {
     s.push_str(&format!("- **Source**: {}\n", code_list(&b.roots.source)));
     s.push_str(&format!("- **Tests**: {}\n", code_list(&b.roots.tests)));
     s.push_str(&format!("- **Docs**: {}\n", code_list(&b.roots.docs)));
-    s.push_str(&format!("- **Insight topics**: `{DEFAULT_ROOT}/`\n"));
     s.push_str("\nBiggest folders of each module (source and test files):\n\n```text\n");
     for m in &b.modules {
         s.push_str(&format!(
@@ -1439,27 +1226,12 @@ pub fn render_markdown(b: &Base) -> String {
             s.push_str(&format!("\n### {}\n\n", doc_heading(kind)));
             for d in of {
                 s.push_str(&format!(
-                    "- [{}]({up}{}) `{}`\n",
+                    "- [{}]({}) `{}`\n",
                     d.title.replace(['[', ']'], ""),
                     d.path,
                     d.path
                 ));
             }
-        }
-    }
-    if !b.topics.is_empty() {
-        s.push_str("\n## Insight topics\n\n");
-        for t in &b.topics {
-            s.push_str(&format!(
-                "- **{}** [{}]({}/){}\n",
-                t.topic,
-                t.dir,
-                t.dir,
-                t.goal
-                    .as_deref()
-                    .map(|g| format!(": {g}"))
-                    .unwrap_or_default()
-            ));
         }
     }
     s
@@ -1578,7 +1350,7 @@ mod tests {
     #[test]
     fn finds_modules_entries_deps_and_purposes() {
         let d = sample();
-        let b = scan(d.path(), None);
+        let b = scan(d.path());
         let paths: Vec<&str> = b.modules.iter().map(|m| m.path.as_str()).collect();
         assert!(
             paths.contains(&"crates/core")
@@ -1609,9 +1381,9 @@ mod tests {
     }
 
     #[test]
-    fn docs_topics_and_roots() {
+    fn docs_and_roots_leave_old_records_out() {
         let d = sample();
-        let b = scan(d.path(), None);
+        let b = scan(d.path());
         let kinds: Vec<(&str, &str, &str)> = b
             .docs
             .iter()
@@ -1626,14 +1398,6 @@ mod tests {
                 ("decision", "docs/adr/0001-rust.md", "Use Rust"),
             ]
         );
-        assert_eq!(
-            b.topics,
-            [TopicRef {
-                dir: "CA".into(),
-                topic: "CA".into(),
-                goal: Some("Cache lists.".into())
-            }]
-        );
         assert_eq!(b.roots.docs, ["AGENTS.md", "README.md", "docs/"]);
         assert!(
             b.roots.tests.contains(&"ui/test/".to_owned()),
@@ -1644,74 +1408,9 @@ mod tests {
     }
 
     #[test]
-    fn init_is_idempotent_and_keeps_the_users_edits() {
-        let d = sample();
-        let r = d.path();
-        let first = init(r, true).unwrap();
-        assert_eq!(
-            first.written,
-            ["docs/insights/base.json", "docs/insights/MAP.md"]
-        );
-        let again = init(r, true).unwrap();
-        assert!(again.unchanged && again.written.is_empty() && again.shape_ok);
-
-        // The user names a purpose and leaves legacy/ out: a new run keeps both.
-        let mut b = load(r).unwrap().unwrap();
-        b.modules
-            .iter_mut()
-            .find(|m| m.path == "ui")
-            .unwrap()
-            .purpose = Some("Mine.".into());
-        b.ignore = vec!["legacy/".into()];
-        fs::write(base_path(r), to_json(&b)).unwrap();
-        let after = init(r, true).unwrap();
-        let ui = after.base.modules.iter().find(|m| m.path == "ui").unwrap();
-        assert_eq!(ui.purpose.as_deref(), Some("Mine."));
-        assert!(
-            !after
-                .base
-                .roots
-                .source
-                .iter()
-                .any(|s| s.starts_with("legacy"))
-        );
-        assert!(
-            !after.base.modules.iter().any(|m| m.path == "."),
-            "root owned only legacy/"
-        );
-    }
-
-    #[test]
-    fn check_fails_when_the_shape_moves() {
-        let d = sample();
-        let r = d.path();
-        init(r, true).unwrap();
-        put(r, "crates/core/src/more.rs", "fn x() {}\n");
-        let rep = init(r, false).unwrap();
-        let old = load(r).unwrap().unwrap();
-        assert!(
-            rep.shape_ok,
-            "a new file in a module is not a new shape:\n{}\n{}",
-            shape(&old),
-            shape(&rep.base)
-        );
-        put(r, "tools/gen/package.json", r#"{"name":"gen"}"#);
-        put(r, "tools/gen/index.js", "1\n");
-        let rep = init(r, false).unwrap();
-        assert!(!rep.shape_ok);
-        assert!(!rep.written.is_empty());
-        assert!(
-            !fs::read_to_string(base_path(r))
-                .unwrap()
-                .contains("tools/gen"),
-            "dry run writes nothing"
-        );
-    }
-
-    #[test]
     fn shapes_render() {
         let d = sample();
-        let b = scan(d.path(), None);
+        let b = scan(d.path());
         let c = render_compact(&b);
         assert!(
             c.contains("- crates/core [rust] 2/4: Rules and types. · entry crates/core/src/lib.rs"),
@@ -1721,10 +1420,10 @@ mod tests {
             c.contains("- crates/cli [rust] 1/1 · entry crates/cli/src/main.rs · deps crates/core"),
             "{c}"
         );
-        assert!(c.contains("insight topics:\n- CA CA: Cache lists."), "{c}");
+        assert!(!c.contains("insights"), "{c}");
         let md = render_markdown(&b);
-        assert!(md.contains("[crates/core](../../crates/core/)"));
-        assert!(md.contains("- [Core spec](../../docs/spec/01-core.md)"));
+        assert!(md.contains("[crates/core](crates/core/)"));
+        assert!(md.contains("- [Core spec](docs/spec/01-core.md)"));
         let t = render_tree(d.path(), &b, None, 2);
         assert!(
             t.contains("  crates/  3\n    cli/  1\n    core/  2\n"),

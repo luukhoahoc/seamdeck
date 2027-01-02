@@ -41,7 +41,6 @@ import {
   statusKind,
   tally,
 } from "../model";
-import type { TopicSummary } from "../../insight/overview";
 import type { Pipeline } from "../review";
 import { IssueBoard, IssueList, IssueTimeline, MrList, PipelineList, groupMrs, sourceText } from "./layouts";
 
@@ -203,7 +202,6 @@ export function IssuesView(
     todayTick: number;
     showRepo: boolean;
     onMove: (it: Ticket, column: string) => void;
-    proof?: (it: Issue) => TopicSummary | null;
     hostName: string;
   },
 ) {
@@ -371,12 +369,12 @@ export function IssuesView(
                 </div>
               </div>
             ) : null}
-            <IssueBoard groups={groups} by={by} write={props.write} openId={props.openId} busy={props.busy} showRepo={props.showRepo} onOpen={props.onOpen} onMove={props.onMove} proof={props.proof} />
+            <IssueBoard groups={groups} by={by} write={props.write} openId={props.openId} busy={props.busy} showRepo={props.showRepo} onOpen={props.onOpen} onMove={props.onMove} />
           </>
         ) : layout === "timeline" ? (
           <IssueTimeline groups={groups} by={by} zoom={zoom} todayTick={props.todayTick} openId={props.openId} onOpen={props.onOpen} />
         ) : (
-          <IssueList groups={groups} by={by} collapsed={collapsed} onToggle={toggle} openId={props.openId} cursor={cursor} onOpen={props.onOpen} showRepo={props.showRepo} proof={props.proof} />
+          <IssueList groups={groups} by={by} collapsed={collapsed} onToggle={toggle} openId={props.openId} cursor={cursor} onOpen={props.onOpen} showRepo={props.showRepo} />
         )}
       </div>
     </>
@@ -385,7 +383,7 @@ export function IssuesView(
 
 // ── Merge requests ────────────────────────────────────────────────────────
 
-export function MrsView(props: ViewProps & { items: MrView[]; proof?: (m: MrView) => TopicSummary | null }) {
+export function MrsView(props: ViewProps & { items: MrView[] }) {
   const t = useT();
   const { params, setParams, items } = props;
   const group: MrGroupBy = MR_GROUPS.find((g) => g === params.get("group")) ?? "status";
@@ -482,7 +480,7 @@ export function MrsView(props: ViewProps & { items: MrView[]; proof?: (m: MrView
         {!shown.length ? (
           <Empty title={nFilters || props.query ? t("filter.empty") : t("list.empty.mrs")} text={nFilters || props.query ? t("filter.emptyHint") : t("list.emptyHint.mrs")} onClear={nFilters ? clear : undefined} />
         ) : (
-          <MrList groups={groups} by={group} collapsed={collapsed} onToggle={toggle} openId={props.openId} cursor={cursor} onOpen={props.onOpen} showRepo={facets.repos > 1} proof={props.proof} />
+          <MrList groups={groups} by={group} collapsed={collapsed} onToggle={toggle} openId={props.openId} cursor={cursor} onOpen={props.onOpen} showRepo={facets.repos > 1} />
         )}
       </div>
     </>

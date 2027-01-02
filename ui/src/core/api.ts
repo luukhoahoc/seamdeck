@@ -2,7 +2,6 @@ import type { Connection } from "@schema/Connection";
 import type { HostSettings } from "@schema/HostSettings";
 import type { View } from "@schema/View";
 import type { HostPort, LegacyWork } from "../host/port";
-import type { Lang } from "../i18n";
 
 /** The editable part of work.json. Capabilities (`hosts`) are changed one by one, audited. */
 export interface WorkDraft {
@@ -21,7 +20,7 @@ export interface Pong {
   host: string;
   transport: string;
   features: string[];
-  capabilities: { write: boolean; insightDelete: boolean };
+  capabilities: { write: boolean };
 }
 
 /** A repository one of the user's harnesses already knows (`insight.projects`). */
@@ -29,8 +28,6 @@ export interface FoundProject {
   path: string;
   name: string;
   sources: string[];
-  /** Topics under docs/insights; `null` when the repository has none yet. */
-  topics: number | null;
   /** A linked work tree rather than the checkout itself. */
   worktree: boolean;
 }
@@ -46,7 +43,6 @@ export interface AuditEntry {
   by: string;
   host: string;
   write: boolean;
-  insightDelete: boolean;
 }
 
 /** Where Download saves on this machine (BR-X13), as core reports it. */
@@ -87,14 +83,6 @@ export function coreApi(h: HostPort) {
     /** First run only: core refuses when work.json exists (AC-W07). */
     importLegacy: (w: LegacyWork) =>
       h.invoke<{ imported: boolean; connections?: number; views?: number; notes: string[] }>("work.config.import", { ...w }),
-    /** The language Insight is written and read in; `null` follows the chat and the app. */
-    language: () =>
-      h.invoke<{ language: Lang | null }>("insight.language").then(
-        (r) => r.language,
-        // an older core has no such command
-        () => null,
-      ),
-    setLanguage: (language: Lang | null) => h.invoke<{ language: Lang | null }>("insight.language", { language }),
     files: () => h.invoke<FilesState>("files.get"),
     setFiles: (patch: { saveDir?: string | null; ask?: boolean }) => h.invoke<FilesState>("files.set", patch),
     /** Opens the OS folder dialog; `null` when the user cancels. Nothing is saved. */

@@ -1,7 +1,8 @@
-//! `seamdeck mcp --app-html`: the isolated, read-only MCP App server, run as a packaged pair
+//! `seamdeck mcp --app-html --full`: the Seamdeck app as an MCP App, run as a packaged pair
 //! (binary + HTML copied next to each other) from a working directory unrelated to the project.
 #![cfg(unix)]
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::symlink;
@@ -12,11 +13,9 @@ use std::sync::OnceLock;
 use serde_json::{Value, json};
 
 const UI_MIME: &str = "text/html;profile=mcp-app";
-const URI: &str = "ui://seamdeck/insight.html";
+const APP_URI: &str = "ui://seamdeck/app.html";
+const FULL: [&str; 3] = ["--full", "--host", "antigravity"];
 const HTML: &str = "<!doctype html><title>Seamdeck</title><p>trusted \u{2713}</p>\n";
-
-const BASE: &str = r#"{"version":1,"name":"packaged","roots":{"source":[],"tests":[],"docs":[]},"ignore":[],"totals":{"files":3,"source":2,"tests":1,"docs":0,"lines":9,"languages":[]},"modules":[],"docs":[],"topics":[{"dir":"AB","topic":"AB","goal":"ship it"}]}"#;
-const TOPIC: &str = r#"{"version":1,"topic":"AB","refs":[],"brief":{"goal":"packaged goal"},"checks":[],"open_items":[],"decisions":[]}"#;
 
 struct Packaged {
     _dir: tempfile::TempDir,
@@ -44,7 +43,7 @@ fn copied_bin() -> &'static Path {
     })
 }
 
-fn packaged(with_base: bool) -> Packaged {
+fn packaged() -> Packaged {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (project, pkg, elsewhere) = (
@@ -56,13 +55,9 @@ fn packaged(with_base: bool) -> Packaged {
     for d in [&project, &pkg, &elsewhere, &home] {
         fs::create_dir_all(d).unwrap();
     }
-    if with_base {
-        fs::create_dir_all(project.join("docs/insights/AB")).unwrap();
-        fs::write(project.join("docs/insights/base.json"), BASE).unwrap();
-        fs::write(project.join("docs/insights/AB/insight.json"), TOPIC).unwrap();
-    }
+    fs::write(project.join("quote.ts"), "export function quote() {}\n").unwrap();
     let bin = copied_bin().to_owned();
-    let html = pkg.join("insight.html");
+    let html = pkg.join("app.html");
     fs::write(&html, HTML).unwrap();
     Packaged {
         _dir: dir,
@@ -82,10 +77,6 @@ struct Client {
 }
 
 impl Client {
-    fn start(p: &Packaged) -> Self {
-        Self::start_with(p, &[])
-    }
-
     fn start_with(p: &Packaged, extra: &[&str]) -> Self {
         let mut child = (0..20)
             .find_map(|attempt| {
@@ -94,18 +85,7 @@ impl Client {
                     .arg(&p.project)
                     .arg("--app-html")
                     .arg(&p.html)
-                    .args(extra.iter().filter(|&&flag| flag != "test-legacy-rpc"))
-                    .env(
-                        "SEAMDECK_LEGACY_INSIGHT",
-                        if !extra.contains(&"--full")
-                            || extra.contains(&"test-legacy-rpc")
-                            || extra.contains(&"--legacy-insight")
-                        {
-                            "1"
-                        } else {
-                            "0"
-                        },
-                    )
+                    .args(extra)
                     .env("HOME", &p.home)
                     .env("XDG_CONFIG_HOME", p.home.join("config"))
                     .env("XDG_STATE_HOME", p.home.join("state"))
@@ -167,13 +147,7 @@ impl Drop for Client {
     }
 }
 
-fn ui_client(p: &Packaged) -> Client {
-    let mut c = Client::start(p);
-    c.initialize(json!({"io.modelcontextprotocol/ui":{"mimeTypes":[UI_MIME]}}));
-    c
-}
-
-/// Every file under `dir` with its bytes, to prove the server wrote nothing.
+/// Every file under `dir` with its bytes, to prove a repository did not change.
 fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_owned()];
@@ -191,164 +165,7 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     out
 }
 
-#[test]
-fn ui_client_reads_the_exact_packaged_asset_and_both_tools_from_an_unrelated_cwd() {
-    let p = packaged(true);
-    let mut c = ui_client(&p);
-
-    let read = c.call("resources/read", json!({"uri":URI}));
-    let content = &read["result"]["contents"][0];
-    assert_eq!(content["uri"], URI);
-    assert_eq!(content["mimeType"], UI_MIME);
-    assert_eq!(
-        content["text"].as_str().unwrap().as_bytes(),
-        fs::read(&p.html).unwrap()
-    );
-
-    let map = c.tool("seamdeck_map", json!({}));
-    assert_eq!(map["result"]["isError"], false);
-    assert!(
-        map["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("Project: packaged")
-    );
-    // A host may omit `arguments` for a tool without parameters.
-    let bare = c.call("tools/call", json!({"name":"seamdeck_map"}));
-    assert_eq!(bare["result"], map["result"]);
-    let ctx = c.tool("seamdeck_context", json!({}));
-    assert!(
-        ctx["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("packaged goal")
-    );
-
-    let launch = c.tool("seamdeck_open_insight", json!({}));
-    assert_eq!(launch["result"]["_meta"]["ui"]["resourceUri"], URI);
-}
-
-#[test]
-fn plain_client_gets_the_same_data_as_text_and_no_ui_surface() {
-    let p = packaged(true);
-    let mut c = Client::start(&p);
-    let init = c.initialize(json!({}));
-    assert!(init["result"]["capabilities"]["resources"].is_null());
-    assert!(c.call("resources/list", json!({}))["error"].is_object());
-    assert!(c.call("resources/read", json!({"uri":URI}))["error"].is_object());
-    let tools = c.call("tools/list", json!({}));
-    assert!(
-        tools["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["_meta"].is_null())
-    );
-    let map = c.tool("seamdeck_map", json!({}));
-    assert!(
-        map["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("Project: packaged")
-    );
-}
-
-#[test]
-fn writes_overrides_and_every_other_method_are_refused_and_nothing_changes() {
-    let p = packaged(true);
-    let before = snapshot(&p.project);
-    let mut c = ui_client(&p);
-
-    for (name, args) in [
-        (
-            "seamdeck_record_decision",
-            json!({"topic":"AB","decision":"x","why":"y"}),
-        ),
-        ("seamdeck_record_check", json!({})),
-        ("seamdeck_gate", json!({})),
-        ("seamdeck_map", json!({"cwd":"/"})),
-        ("seamdeck_map", json!({"path":"/etc"})),
-        ("seamdeck_context", json!({"topic":"AB"})),
-        ("seamdeck_map", Value::Null),
-    ] {
-        let reply = c.tool(name, args.clone());
-        assert!(
-            reply["error"].is_object(),
-            "{name} {args} was not refused: {reply}"
-        );
-        assert!(reply["result"].is_null());
-    }
-    for method in [
-        "prompts/list",
-        "prompts/get",
-        "resources/subscribe",
-        "logging/setLevel",
-        "completion/complete",
-    ] {
-        assert_eq!(
-            c.call(method, json!({}))["error"]["code"],
-            -32601,
-            "{method}"
-        );
-    }
-    assert!(
-        c.call("resources/read", json!({"uri":"ui://seamdeck/other.html"}))["error"].is_object()
-    );
-    assert!(c.call("resources/read", json!({"uri":"file:///etc/passwd"}))["error"].is_object());
-
-    // Still serving after all of that, and the repository is byte-identical.
-    assert_eq!(c.call("ping", json!({}))["result"], json!({}));
-    assert_eq!(before, snapshot(&p.project));
-}
-
-#[test]
-fn a_repository_without_a_map_gets_an_init_hint_and_sees_it_once_created() {
-    let p = packaged(false);
-    let mut c = ui_client(&p);
-    let map = c.tool("seamdeck_map", json!({}));
-    assert_eq!(map["result"]["isError"], false);
-    assert!(
-        map["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("seamdeck init")
-    );
-
-    fs::create_dir_all(p.project.join("docs/insights/AB")).unwrap();
-    fs::write(p.project.join("docs/insights/base.json"), BASE).unwrap();
-    let map = c.tool("seamdeck_map", json!({}));
-    assert!(
-        map["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("Project: packaged")
-    );
-}
-
-#[test]
-fn a_symlink_planted_in_the_repository_never_leaks_what_it_points_to() {
-    let p = packaged(true);
-    let outside = p.elsewhere.join("secret");
-    fs::create_dir_all(&outside).unwrap();
-    fs::write(
-        outside.join("insight.json"),
-        TOPIC.replace("packaged goal", "LEAKED-SENTINEL"),
-    )
-    .unwrap();
-    let topic = p.project.join("docs/insights/AB");
-    fs::remove_dir_all(&topic).unwrap();
-    symlink(&outside, &topic).unwrap();
-
-    let mut c = ui_client(&p);
-    let ctx = c.tool("seamdeck_context", json!({}));
-    assert!(
-        ctx["error"].is_object() || ctx["result"]["isError"] == true,
-        "{ctx}"
-    );
-    assert!(!ctx.to_string().contains("LEAKED-SENTINEL"));
-}
-
-fn refused(args: &[&std::ffi::OsStr], cwd: &Path) -> (Option<i32>, String, String) {
+fn refused(args: &[OsString], cwd: &Path) -> (Option<i32>, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_seamdeck"))
         .arg("mcp")
         .args(args)
@@ -362,94 +179,6 @@ fn refused(args: &[&std::ffi::OsStr], cwd: &Path) -> (Option<i32>, String, Strin
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
 }
-
-#[test]
-fn startup_refuses_unsafe_or_missing_inputs_with_exit_2_and_no_protocol_output() {
-    let p = packaged(true);
-    let big = p.html.with_file_name("big.html");
-    fs::write(&big, vec![b'x'; 512 * 1024 + 1]).unwrap();
-    let link = p.html.with_file_name("project-link");
-    symlink(&p.project, &link).unwrap();
-    let missing = p.html.with_file_name("nope.html");
-    let dir_as_html = p.html.parent().unwrap().to_owned();
-    let project = p.project.as_os_str();
-    let html = p.html.as_os_str();
-
-    let cases: Vec<(&str, Vec<&std::ffi::OsStr>)> = vec![
-        (
-            "relative project",
-            vec![
-                "--project".as_ref(),
-                "rel".as_ref(),
-                "--app-html".as_ref(),
-                html,
-            ],
-        ),
-        (
-            "relative html",
-            vec![
-                "--project".as_ref(),
-                project,
-                "--app-html".as_ref(),
-                "rel.html".as_ref(),
-            ],
-        ),
-        (
-            "missing html",
-            vec![
-                "--project".as_ref(),
-                project,
-                "--app-html".as_ref(),
-                missing.as_os_str(),
-            ],
-        ),
-        (
-            "oversized html",
-            vec![
-                "--project".as_ref(),
-                project,
-                "--app-html".as_ref(),
-                big.as_os_str(),
-            ],
-        ),
-        (
-            "html is a directory",
-            vec![
-                "--project".as_ref(),
-                project,
-                "--app-html".as_ref(),
-                dir_as_html.as_os_str(),
-            ],
-        ),
-        (
-            "symlinked project",
-            vec![
-                "--project".as_ref(),
-                link.as_os_str(),
-                "--app-html".as_ref(),
-                html,
-            ],
-        ),
-        (
-            "missing project",
-            vec![
-                "--project".as_ref(),
-                "/nonexistent/seamdeck-project".as_ref(),
-                "--app-html".as_ref(),
-                html,
-            ],
-        ),
-    ];
-    for (label, args) in cases {
-        let (code, stdout, stderr) = refused(&args, &p.elsewhere);
-        assert_eq!(code, Some(2), "{label}: {stderr}");
-        assert!(stdout.is_empty(), "{label} wrote to stdout: {stdout}");
-        assert!(!stderr.is_empty(), "{label} gave no reason");
-    }
-}
-
-const APP_URI: &str = "ui://seamdeck/app.html";
-const FULL: [&str; 3] = ["--full", "--host", "antigravity"];
 
 fn full_client(p: &Packaged) -> Client {
     let mut c = Client::start_with(p, &FULL);
@@ -473,14 +202,14 @@ fn rpc(c: &mut Client, method: &str, params: Value) -> (bool, Value) {
 
 #[test]
 fn full_view_gets_its_own_resource_a_launcher_and_an_app_only_bridge() {
-    let p = packaged(true);
+    let p = packaged();
     let mut c = full_client(&p);
 
     let tools = c.call("tools/list", json!({}));
     let tools = tools["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["seamdeck_open", "seamdeck_rpc"]);
-    let removed = c.tool("seamdeck_context", json!({}));
+    let removed = c.tool("seamdeck_map", json!({}));
     assert_eq!(removed["error"]["code"], -32602);
     assert_eq!(tools[0]["_meta"]["ui"]["resourceUri"], APP_URI);
     let entrypoints = tools[0]["_meta"]["com.google.antigravity/ui"]["entrypoints"].to_string();
@@ -497,15 +226,17 @@ fn full_view_gets_its_own_resource_a_launcher_and_an_app_only_bridge() {
         json!({"clipboardWrite":{}})
     );
     assert!(read["result"]["contents"][0]["_meta"]["ui"]["preferredDisplayMode"].is_null());
-    assert!(c.call("resources/read", json!({"uri":URI}))["error"].is_object());
+    for other in ["ui://seamdeck/insight.html", "file:///etc/passwd"] {
+        assert!(c.call("resources/read", json!({"uri":other}))["error"].is_object());
+    }
     let launch = c.tool("seamdeck_open", json!({}));
     assert_eq!(launch["result"]["_meta"]["ui"]["resourceUri"], APP_URI);
 }
 
 #[test]
 fn full_bridge_runs_core_as_its_host_and_keeps_writes_off_until_turned_on() {
-    let p = packaged(true);
-    let mut c = Client::start_with(&p, &["--full", "--host", "antigravity", "test-legacy-rpc"]);
+    let p = packaged();
+    let mut c = Client::start_with(&p, &FULL);
     c.initialize(json!({"io.modelcontextprotocol/ui":{"mimeTypes":[UI_MIME]}}));
 
     let (err, info) = rpc(&mut c, "app.info", json!({}));
@@ -519,20 +250,15 @@ fn full_bridge_runs_core_as_its_host_and_keeps_writes_off_until_turned_on() {
     assert_eq!(pong["result"]["transport"], "mcp");
     assert_eq!(pong["result"]["capabilities"]["write"], false);
 
-    let (err, read) = rpc(&mut c, "insight.read", json!({"project":p.project}));
-    assert!(!err, "{read}");
-    assert!(read["result"].is_object());
-
-    // Deleting an insight file is a write: refused for this host until the user allows it.
-    let target = "docs/insights/AB/insight.json";
+    // Recording is a write: refused for this host until the user allows it.
     let (err, denied) = rpc(
         &mut c,
-        "insight.delete",
-        json!({"project":p.project,"path":target}),
+        "compound.record",
+        json!({"project":p.project,"draft":{}}),
     );
     assert!(err);
     assert_eq!(denied["error"]["code"], -32001, "{denied}");
-    assert!(p.project.join(target).exists());
+    assert!(!p.project.join("docs").exists());
 
     // Turning it on is itself recorded, and the next ping sees it (same work.json).
     let (err, set) = rpc(
@@ -550,7 +276,7 @@ fn full_bridge_runs_core_as_its_host_and_keeps_writes_off_until_turned_on() {
 
 #[test]
 fn full_bridge_refuses_bad_calls_and_is_absent_for_a_plain_client() {
-    let p = packaged(true);
+    let p = packaged();
     let mut c = full_client(&p);
     for (label, arguments) in [
         ("no arguments", Value::Null),
@@ -588,8 +314,8 @@ fn full_bridge_refuses_bad_calls_and_is_absent_for_a_plain_client() {
 }
 
 #[test]
-fn full_view_offers_an_open_prompt_and_the_plain_one_does_not() {
-    let p = packaged(true);
+fn the_app_offers_an_open_prompt() {
+    let p = packaged();
     let mut c = full_client(&p);
     let listed = c.call("prompts/list", json!({}));
     assert_eq!(
@@ -615,7 +341,7 @@ fn full_view_offers_an_open_prompt_and_the_plain_one_does_not() {
 
 #[test]
 fn full_bridge_answers_calls_sent_back_to_back_each_under_its_own_id() {
-    let p = packaged(true);
+    let p = packaged();
     let mut c = full_client(&p);
     let first = c.next + 1;
     for _ in 0..6 {
@@ -638,55 +364,55 @@ fn full_bridge_answers_calls_sent_back_to_back_each_under_its_own_id() {
 
 #[test]
 fn full_mode_startup_refuses_misuse_with_exit_2_and_no_protocol_output() {
-    let p = packaged(true);
-    let project = p.project.as_os_str();
-    let html = p.html.as_os_str();
+    let p = packaged();
     let big = p.html.with_file_name("big.html");
     fs::write(&big, vec![b'x'; 8 * 1024 * 1024 + 1]).unwrap();
     let ok_big = p.html.with_file_name("ok-big.html");
     fs::write(&ok_big, vec![b'x'; 6 * 1024 * 1024]).unwrap();
 
-    let cases: Vec<(&str, Vec<&std::ffi::OsStr>)> = vec![
-        (
-            "legacy panel without an opt-in",
-            vec!["--project".as_ref(), project, "--app-html".as_ref(), html],
-        ),
+    let link = p.html.with_file_name("project-link");
+    symlink(&p.project, &link).unwrap();
+    let missing = p.html.with_file_name("nope.html");
+    let folder = p.html.parent().unwrap();
+    let app = |project: &Path, html: &Path| -> Vec<OsString> {
+        vec![
+            "--project".into(),
+            project.into(),
+            "--app-html".into(),
+            html.into(),
+        ]
+    };
+    let with = |flags: &[&str]| {
+        let mut args = app(&p.project, &p.html);
+        args.extend(flags.iter().map(OsString::from));
+        args
+    };
+    let full = |project: &Path, html: &Path| {
+        let mut args = app(project, html);
+        args.push("--full".into());
+        args
+    };
+    let cases = [
+        ("--app-html without --full", with(&[])),
         (
             "--full without --app-html",
-            vec!["--project".as_ref(), project, "--full".as_ref()],
-        ),
-        (
-            "--host without --full",
             vec![
-                "--project".as_ref(),
-                project,
-                "--app-html".as_ref(),
-                html,
-                "--host".as_ref(),
-                "x".as_ref(),
+                "--project".into(),
+                p.project.clone().into(),
+                "--full".into(),
             ],
         ),
+        ("--host without --full", with(&["--host", "x"])),
+        ("bad host id", with(&["--full", "--host", "Bad_Host"])),
+        ("html over 8 MiB", full(&p.project, &big)),
+        ("relative project", full(Path::new("rel"), &p.html)),
+        ("relative html", full(&p.project, Path::new("rel.html"))),
+        ("missing html", full(&p.project, &missing)),
+        ("html is a directory", full(&p.project, folder)),
+        ("symlinked project", full(&link, &p.html)),
         (
-            "bad host id",
-            vec![
-                "--project".as_ref(),
-                project,
-                "--app-html".as_ref(),
-                html,
-                "--full".as_ref(),
-                "--host".as_ref(),
-                "Bad_Host".as_ref(),
-            ],
-        ),
-        (
-            "html over 8 MiB",
-            vec![
-                "--project".as_ref(),
-                project,
-                "--app-html".as_ref(),
-                big.as_os_str(),
-                "--full".as_ref(),
-            ],
+            "missing project",
+            full(Path::new("/nonexistent/seamdeck-project"), &p.html),
         ),
     ];
     for (label, args) in cases {
@@ -695,18 +421,7 @@ fn full_mode_startup_refuses_misuse_with_exit_2_and_no_protocol_output() {
         assert!(stdout.is_empty(), "{label} wrote to stdout: {stdout}");
         assert!(!stderr.is_empty(), "{label} gave no reason");
     }
-    // The legacy mode keeps its 512 KiB cap; full mode takes the bigger app.
-    let (code, _, _) = refused(
-        &[
-            "--project".as_ref(),
-            project,
-            "--app-html".as_ref(),
-            ok_big.as_os_str(),
-        ],
-        &p.elsewhere,
-    );
-    assert_eq!(code, Some(2));
-    let mut big_app = packaged(true);
+    let mut big_app = packaged();
     big_app.html = ok_big.clone();
     let mut c = Client::start_with(&big_app, &FULL);
     let init = c.initialize(json!({"io.modelcontextprotocol/ui":{"mimeTypes":[UI_MIME]}}));
@@ -719,7 +434,7 @@ fn launcher_loads_secrets_env_only_when_private_and_owned(script: &str, flags: &
     use std::os::unix::fs::PermissionsExt;
     assert!(script.contains(flags));
 
-    let p = packaged(true);
+    let p = packaged();
     let stub = p.home.join("stub.sh");
     fs::write(
         &stub,
@@ -794,7 +509,7 @@ fn claude_desktop_launcher_loads_secrets_env_only_when_private_and_owned() {
 /// the full page, the launcher binding and the app-only bridge anyway.
 #[test]
 fn assume_ui_gives_a_client_with_empty_capabilities_the_full_page() {
-    let p = packaged(true);
+    let p = packaged();
     let mut c = Client::start_with(&p, &["--full", "--host", "claude-desktop", "--assume-ui"]);
     let init = c.call(
         "initialize",
@@ -822,43 +537,28 @@ fn assume_ui_gives_a_client_with_empty_capabilities_the_full_page() {
 
 #[test]
 fn antigravity_unified_server_dedups_tools_caches_and_bumps_revision() {
-    let p = packaged(true);
+    let p = packaged();
     let status = Command::new("git")
         .args(["init", "-q"])
         .current_dir(&p.project)
         .status()
         .unwrap();
     assert!(status.success());
-    let mermaid_path = p.html.parent().unwrap().join("mermaid.js");
-    fs::write(&mermaid_path, "/* stub mermaid */\n").unwrap();
 
-    let mut c = Client::start_with(
-        &p,
-        &[
-            "--full",
-            "--host",
-            "antigravity",
-            "--with-tools",
-            "--legacy-insight",
-        ],
-    );
+    let mut c = Client::start_with(&p, &["--full", "--host", "antigravity", "--with-tools"]);
     c.initialize(json!({
         "io.modelcontextprotocol/ui":{"mimeTypes":[UI_MIME]},
         "com.google.antigravity/ui":{"entrypoints":["aux_pane","global"]},
     }));
 
-    // Unified tool list has no duplicate seamdeck_map/seamdeck_context and hides the floating composer.
+    // The unified tool list names each tool once and hides the floating composer.
     let tools = c.call("tools/list", json!({}));
     let tools = tools["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names.first(), Some(&"seamdeck_open"));
     assert_eq!(names.last(), Some(&"seamdeck_rpc"));
     assert_eq!(names.iter().filter(|n| **n == "seamdeck_map").count(), 1);
-    assert_eq!(
-        names.iter().filter(|n| **n == "seamdeck_context").count(),
-        1
-    );
-    assert!(names.contains(&"seamdeck_record_decision"));
+    assert!(names.contains(&"seamdeck_record"));
     let entrypoints = tools[0]["_meta"]["com.google.antigravity/ui"]["entrypoints"]
         .as_array()
         .unwrap();
@@ -873,23 +573,9 @@ fn antigravity_unified_server_dedups_tools_caches_and_bumps_revision() {
     let info_text: Value =
         serde_json::from_str(info_reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(info_reply["result"]["structuredContent"], info_text);
-    assert_eq!(info_text["result"]["hasMermaid"], true);
     let rev_before = info_text["result"]["revision"].as_u64().unwrap();
 
-    // Lazy mermaid bundle endpoint serves sibling mermaid.js.
-    let (is_err, mermaid) = rpc(&mut c, "app.mermaid", json!({}));
-    assert!(!is_err, "{mermaid}");
-    assert_eq!(mermaid["result"]["code"], "/* stub mermaid */\n");
-
-    // Lightweight insight.stamp and persisted UI state work.
-    let (is_err, stamp1) = rpc(
-        &mut c,
-        "insight.stamp",
-        json!({"project": p.project.to_str().unwrap()}),
-    );
-    assert!(!is_err, "{stamp1}");
-    assert!(stamp1["result"]["stamp"].is_string());
-
+    // Persisted UI state works.
     let (is_err, saved) = rpc(
         &mut c,
         "ui.state.set",
@@ -900,17 +586,23 @@ fn antigravity_unified_server_dedups_tools_caches_and_bumps_revision() {
     assert!(!is_err, "{loaded}");
     assert_eq!(loaded["result"]["state"]["seamdeck.route"], "/insight");
 
-    // Agent write tool invalidates insight cache and bumps revision immediately.
-    let rec = c.tool(
-        "seamdeck_record_decision",
-        json!({
-            "cwd": p.project.to_str().unwrap(),
-            "topic": "AB",
-            "decision": "Use unified MCP server for Antigravity.",
-            "why": "Eliminate duplicate tools and share live invalidation.",
-            "affects": []
-        }),
+    // An agent's record needs the host's write switch, then bumps the revision the panel polls.
+    let draft = |title: &str| {
+        json!({"kind":"lesson","title":title,"why":"A reopened quote already reached a customer.",
+            "applies":"Reopening an approved quote","not_applies":"A new empty draft",
+            "evidence":"Fixture recreates the reopen path","reference":"#1","by":"Fixture",
+            "anchors":[{"path":"quote.ts","symbol":"quote"}]})
+    };
+    let first = json!({"cwd": p.project, "draft": draft("Keep approved totals")});
+    let refused = c.tool("seamdeck_record", first.clone());
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let (is_err, set) = rpc(
+        &mut c,
+        "work.host.set",
+        json!({"host":"antigravity","write":true}),
     );
+    assert!(!is_err, "{set}");
+    let rec = c.tool("seamdeck_record", first);
     assert_eq!(rec["result"]["isError"], false, "{rec}");
     let (is_err, info_after) = rpc(&mut c, "app.info", json!({}));
     assert!(!is_err, "{info_after}");
@@ -923,27 +615,33 @@ fn antigravity_unified_server_dedups_tools_caches_and_bumps_revision() {
     // An empty `cwd` means "the repository in view", not the one the server started in.
     let other = p.project.parent().unwrap().join("other");
     fs::create_dir_all(&other).unwrap();
-    let init = std::process::Command::new("git")
+    fs::copy(p.project.join("quote.ts"), other.join("quote.ts")).unwrap();
+    let init = Command::new("git")
         .args(["init", "-q"])
         .current_dir(&other)
         .status()
         .unwrap();
     assert!(init.success());
-    // Both repositories hold the topic, so a write can silently land in the wrong one.
-    let topic = r#"{"version":1,"topic":"CD","refs":[],"brief":{"goal":"g"},"checks":[],"open_items":[],"decisions":[]}"#;
-    for repo in [&p.project, &other] {
-        fs::create_dir_all(repo.join("docs/insights/CD")).unwrap();
-        fs::write(repo.join("docs/insights/CD/insight.json"), topic).unwrap();
-    }
-    for (cwd, decision) in [(other.to_str().unwrap(), "first"), ("", "second")] {
+    let before = snapshot(&p.project.join("docs"));
+    for (cwd, title) in [
+        (other.to_str().unwrap(), "First lesson"),
+        ("", "Second lesson"),
+    ] {
         let rec = c.tool(
-            "seamdeck_record_decision",
-            json!({"cwd": cwd, "topic": "CD", "decision": decision, "why": "w", "affects": []}),
+            "seamdeck_record",
+            json!({"cwd": cwd, "draft": draft(title)}),
         );
         assert_eq!(rec["result"]["isError"], false, "{rec}");
     }
-    let start = fs::read_to_string(p.project.join("docs/insights/CD/insight.json")).unwrap();
-    assert_eq!(start, topic, "nothing may land in the start repository");
-    let written = fs::read_to_string(other.join("docs/insights/CD/insight.json")).unwrap();
-    assert!(written.contains("second"), "{written}");
+    assert_eq!(
+        before,
+        snapshot(&p.project.join("docs")),
+        "nothing may land in the start repository"
+    );
+    let written = snapshot(&other.join("docs"));
+    assert!(
+        written
+            .iter()
+            .any(|(_, bytes)| String::from_utf8_lossy(bytes).contains("Second lesson"))
+    );
 }
