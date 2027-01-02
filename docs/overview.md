@@ -24,7 +24,7 @@ CLI and MCP share the Rust model. The Insights panel shows Timeline, Architectur
 ## Trust and drift
 
 - An ordinary agent write creates a candidate. Default `why` reads verified records first, then candidate IDs marked unverified, without the candidate's prose.
-- An attestation is scoped to committed anchor bytes and only counts after the matching record is published on the remote default branch. Missing anchors, edits, reverts and conflicting published claims can keep a record out of the default answer. The result means the known evidence still matches, not that Seamdeck can prove all business rules are true.
+- An attestation is scoped to committed anchor bytes and only counts after the matching record is published on the remote default branch. Its text is hashed at review, so a later edit sends it back for review; the hash is not a signature. Missing anchors, edits, reverts and conflicting published claims can keep a record out of the default answer. The result means the known evidence still matches, not that Seamdeck can prove all business rules are true.
 - Project selection is explicit. The UI can read where allowed; a read-only host cannot record. Cleanup of old files is separate from the panel, bound to the reviewed inventory of one checkout. Tracker writes and publication remain separate decisions.
 
 ## Implementation

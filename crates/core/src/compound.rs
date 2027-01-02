@@ -86,6 +86,20 @@ pub struct Record {
     pub draft: Draft,
     anchors: Vec<Anchor>,
     pub attestation: Option<Attestation>,
+    /// Hash of everything above, as reviewed. It shows a later edit; it is not a signature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seal: Option<String>,
+}
+
+impl Record {
+    fn sealed(&self) -> Result<String> {
+        let open = Record {
+            seal: None,
+            ..self.clone()
+        };
+        let data = serde_json::to_vec(&open).map_err(|e| e.to_string())?;
+        Ok(format!("{:x}", Sha256::digest(&data)))
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -445,6 +459,12 @@ fn status(
     if let Some(reason) = drift {
         return (Status::Suspect, Some(reason));
     }
+    if record.attestation.is_some() && record.seal != record.sealed().ok() {
+        return (
+            Status::Suspect,
+            Some("record was edited after its review; attest it again".into()),
+        );
+    }
     if !published {
         let reason = record
             .attestation
@@ -792,9 +812,14 @@ pub fn record(root: &Path, draft: Draft, attestation: Option<Attestation>) -> Re
         draft,
         anchors,
         attestation,
+        seal: None,
     };
     for _ in 0..8 {
         record.id = format!("{prefix}-{}", nonce(3)?);
+        record.seal = None;
+        if record.attestation.is_some() {
+            record.seal = Some(record.sealed()?);
+        }
         if persist(&dir, &record)? {
             crate::repo::changed();
             return Ok(record);
@@ -1098,6 +1123,43 @@ mod tests {
     }
 
     #[test]
+    fn a_record_edited_after_review_is_no_longer_verified() {
+        let (dir, draft) = setup();
+        let root = dir.path();
+        publish(root);
+        let rule = reviewed(root, draft.clone(), None);
+        let path = root.join(format!("docs/why/{}.json", rule.id));
+        let original = fs::read_to_string(&path).unwrap();
+        let status = || show(root, &rule.id).unwrap().status;
+        assert_eq!(status(), Status::Verified);
+        for (from, to) in [
+            ("the customer sees", "nobody sees"),
+            ("Independent reviewer", "Someone else"),
+            ("\"seal\"", "\"at\""),
+        ] {
+            let edited = if from == "\"seal\"" {
+                // Dropping the seal is an edit too.
+                let mut json: serde_json::Value = serde_json::from_str(&original).unwrap();
+                json.as_object_mut().unwrap().remove("seal").unwrap();
+                json.to_string()
+            } else {
+                assert!(original.contains(from));
+                original.replace(from, to)
+            };
+            fs::write(&path, edited).unwrap();
+            publish(root);
+            assert_eq!(status(), Status::Suspect, "{from}");
+            assert!(relevant(&list(root).unwrap(), &["#42".into()]).is_empty());
+            assert_eq!(refresh(root).unwrap()[0].record.id, rule.id);
+        }
+        // Formatting is not an edit.
+        let json: serde_json::Value = serde_json::from_str(&original).unwrap();
+        fs::write(&path, json.to_string()).unwrap();
+        publish(root);
+        assert_eq!(status(), Status::Verified);
+    }
+
+    #[test]
     fn two_reviewed_replacements_of_one_rule_conflict() {
         let (dir, mut draft) = setup();
         let root = dir.path();
@@ -1182,6 +1244,10 @@ mod tests {
             },
             ..first
         };
+        let other = Record {
+            seal: other.sealed().ok(),
+            ..other
+        };
         assert!(persist(&directory(root, false).unwrap().unwrap(), &other).unwrap());
         run(root, &["add", "docs/why"]);
         run(root, &["commit", "-qm", "merge duplicate titles"]);
@@ -1211,6 +1277,10 @@ mod tests {
             id: "L-102030".into(),
             draft,
             ..first.clone()
+        };
+        let second = Record {
+            seal: second.sealed().ok(),
+            ..second
         };
         assert!(persist(&directory(root, false).unwrap().unwrap(), &second).unwrap());
         run(root, &["add", "docs/why"]);
@@ -1338,6 +1408,7 @@ mod tests {
                 draft: draft.clone(),
                 anchors: anchors.clone(),
                 attestation: None,
+                seal: None,
             };
             fs::write(
                 records.join(format!("{}.json", record.id)),
