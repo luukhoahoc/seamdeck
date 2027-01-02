@@ -38,30 +38,39 @@ pub struct Found {
 }
 
 const DISCOVER_TTL: Duration = Duration::from_secs(15);
-type Discovered = HashMap<PathBuf, (Instant, Vec<Found>)>;
+type Discovered = HashMap<(PathBuf, bool), (Instant, Vec<Found>)>;
 static DISCOVER_CACHE: LazyLock<Mutex<Discovered>> = LazyLock::new(Mutex::default);
 
 /// Cached [`discover`] for UI pickers; refreshes after 15 s or when `refresh` is true.
 pub fn discover_cached(home: &Path, refresh: bool) -> Vec<Found> {
+    discover_cached_mode(home, refresh, crate::repo::legacy_insight_enabled())
+}
+
+fn discover_cached_mode(home: &Path, refresh: bool, legacy: bool) -> Vec<Found> {
+    let key = (home.to_path_buf(), legacy);
     if !refresh
         && let Ok(cache) = DISCOVER_CACHE.lock()
-        && let Some((at, rows)) = cache.get(home)
+        && let Some((at, rows)) = cache.get(&key)
         && at.elapsed() < DISCOVER_TTL
     {
         return rows.clone();
     }
-    let rows = discover(home);
+    let rows = discover_mode(home, legacy);
     if let Ok(mut cache) = DISCOVER_CACHE.lock() {
-        if cache.len() >= 8 && !cache.contains_key(home) {
+        if cache.len() >= 8 && !cache.contains_key(&key) {
             cache.clear();
         }
-        cache.insert(home.to_path_buf(), (Instant::now(), rows.clone()));
+        cache.insert(key, (Instant::now(), rows.clone()));
     }
     rows
 }
 
 /// Every Git repository the harnesses of `home` know, topics first, at most [`MAX_ROWS`].
 pub fn discover(home: &Path) -> Vec<Found> {
+    discover_mode(home, true)
+}
+
+fn discover_mode(home: &Path, legacy: bool) -> Vec<Found> {
     let mut seen: BTreeMap<PathBuf, Vec<&'static str>> = BTreeMap::new();
     let mut note = |source: &'static str, dir: PathBuf| {
         let Some(root) = repo_root(&dir) else { return };
@@ -84,7 +93,7 @@ pub fn discover(home: &Path) -> Vec<Found> {
     let mut rows: BTreeMap<PathBuf, Found> = BTreeMap::new();
     for (root, sources) in seen {
         let main = main_checkout(&root);
-        let own = count_topics(&root).is_some_and(|n| n > 0);
+        let own = !legacy || count_topics(&root).is_some_and(|n| n > 0);
         let (path, worktree) = match main {
             Some(m) if !own && m != home && m.join(".git").is_dir() => (m, false),
             Some(_) => (root, true),
@@ -94,7 +103,7 @@ pub fn discover(home: &Path) -> Vec<Found> {
             .and_modify(|r| merge(&mut r.sources, &sources))
             .or_insert_with(|| Found {
                 name: leaf(&path),
-                topics: count_topics(&path),
+                topics: legacy.then(|| count_topics(&path)).flatten(),
                 sources,
                 worktree,
                 path,
@@ -120,17 +129,25 @@ pub fn discover(home: &Path) -> Vec<Found> {
 
 /// Find nested Insight roots only on explicit request. Never descend through links or build trees.
 pub fn nested(root: &Path) -> (Vec<PathBuf>, bool) {
+    nested_mode(root, true)
+}
+
+pub(crate) fn nested_mode(root: &Path, legacy: bool) -> (Vec<PathBuf>, bool) {
     const LIMIT: usize = 12_000;
     let mut queue = std::collections::VecDeque::from([root.to_owned()]);
     let mut found = Vec::new();
     let mut partial = false;
     let mut budget = LIMIT;
     while let Some(path) = queue.pop_front() {
-        if matches!(
-            crate::scan::real_dir_below(&path, Path::new(INSIGHTS)),
-            Ok(true)
-        ) && count_topics(&path).is_some_and(|n| n > 0)
-        {
+        let matches = if legacy {
+            matches!(
+                crate::scan::real_dir_below(&path, Path::new(INSIGHTS)),
+                Ok(true)
+            ) && count_topics(&path).is_some_and(|n| n > 0)
+        } else {
+            fs::symlink_metadata(path.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file())
+        };
+        if matches {
             if found.len() == MAX_ROWS {
                 return (found, true);
             }
@@ -359,9 +376,12 @@ fn find_rollout(dir: &Path, suffix: &str) -> Option<PathBuf> {
     })
 }
 
-/// The root of the project Codex desktop has selected: the first root that has insights, else the
-/// first root that exists (from `.codex-global-state.json`).
+/// The editor's first existing selected root; the legacy mode may rank old topics first.
 pub fn codex_selected_project(codex: &Path) -> Option<PathBuf> {
+    codex_selected_project_mode(codex, crate::repo::legacy_insight_enabled())
+}
+
+fn codex_selected_project_mode(codex: &Path, legacy: bool) -> Option<PathBuf> {
     let st: serde_json::Value = serde_json::from_slice(&read_capped(
         &codex.join(".codex-global-state.json"),
         MAX_CODEX_STATE,
@@ -385,7 +405,9 @@ pub fn codex_selected_project(codex: &Path) -> Option<PathBuf> {
             .filter_map(|r| r.as_str().map(PathBuf::from))
             .filter(|r| r.is_dir())
             .collect();
-        let with_insights = roots.iter().find(|r| r.join(INSIGHTS).is_dir());
+        let with_insights = legacy
+            .then(|| roots.iter().find(|r| r.join(INSIGHTS).is_dir()))
+            .flatten();
         if let Some(root) = with_insights.or_else(|| roots.first()) {
             return Some(root.clone());
         }
@@ -462,9 +484,10 @@ mod tests {
             "local-projects": {"p": {"rootPaths": [a, home.join("gone"), b]}},
         });
         fs::write(home.join(".codex-global-state.json"), st.to_string()).unwrap();
-        assert_eq!(codex_selected_project(&home), Some(b.clone()));
+        assert_eq!(codex_selected_project_mode(&home, true), Some(b.clone()));
+        assert_eq!(codex_selected_project_mode(&home, false), Some(a.clone()));
         fs::remove_dir_all(b.join("docs")).unwrap();
-        assert_eq!(codex_selected_project(&home), Some(a));
+        assert_eq!(codex_selected_project_mode(&home, true), Some(a));
     }
 
     #[test]
@@ -501,7 +524,10 @@ mod tests {
         )
         .unwrap();
 
-        let rows = discover(&home);
+        let v2 = discover_cached_mode(&home, true, false);
+        assert_eq!(v2.len(), 3);
+        assert!(v2.iter().all(|row| row.topics.is_none()));
+        let rows = discover_cached_mode(&home, false, true);
         let got: Vec<_> = rows
             .iter()
             .map(|r| (r.name.as_str(), r.topics, r.sources.clone()))

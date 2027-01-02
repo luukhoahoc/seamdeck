@@ -13,6 +13,7 @@ fn run(dir: &Path, program: &str, args: &[&str]) -> (i32, String, String) {
         .current_dir(dir)
         .args(args)
         .env("HOME", dir)
+        .env("SEAMDECK_LEGACY_INSIGHT", "1")
         .output()
         .unwrap();
     (

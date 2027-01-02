@@ -45,12 +45,14 @@ await build({
   plugins: [{
     name: "hermes-scoped-css",
     setup(b) {
+      b.onResolve({ filter: /^\.\/compound\.css$/ }, () => ({ path: "compound-css", namespace: "seamdeck-hermes-styles" }));
+      b.onLoad({ filter: /.*/, namespace: "seamdeck-hermes-styles" }, () => ({ contents: "", loader: "js" }));
       b.onResolve({ filter: /^virtual:seamdeck-scoped-css$/ }, (a) => ({ path: a.path, namespace: "seamdeck-css" }));
       b.onLoad({ filter: /.*/, namespace: "seamdeck-css" }, async () => {
-        const [base, deck, theme] = await Promise.all(
-          ["styles.css", "deck.css", "hermes/theme.css"].map((name) => readFile(`${root}src/${name}`, "utf8")),
+        const [base, deck, compound, theme] = await Promise.all(
+          ["styles.css", "deck.css", "insight/compound.css", "hermes/theme.css"].map((name) => readFile(`${root}src/${name}`, "utf8")),
         );
-        return { contents: `${scopeCss(`${base}\n${deck}`)}\n${theme}`, loader: "text" };
+        return { contents: `${scopeCss(`${base}\n${deck}\n${compound}`)}\n${theme}`, loader: "text" };
       });
     },
   }],

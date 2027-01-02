@@ -40,6 +40,7 @@ impl Env {
     fn cmd(&self) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_seamdeck"));
         c.env_clear()
+            .env("SEAMDECK_LEGACY_INSIGHT", "1")
             .env("HOME", self._dir.path())
             .env("XDG_CONFIG_HOME", &self.config_home)
             .env("XDG_STATE_HOME", &self.state_home)
@@ -390,5 +391,15 @@ fn insight_commands_through_the_contract() {
     let o = env.call("web", "insight.read", json!({"project": "relative/path"}));
     assert_eq!(json_of(&o.stderr)["data"]["kind"], "InvalidCommand");
     let ping = json_of(&env.call("web", "ping", json!({})).stdout);
-    assert_eq!(ping["features"], json!(["work", "insight"]));
+    assert_eq!(
+        ping["features"],
+        json!(["work", "insight", "compound", "release"])
+    );
+    let out = env.call(
+        "web",
+        "compound.record",
+        json!({"project": project, "draft": {}}),
+    );
+    assert_eq!(json_of(&out.stderr)["code"], -32001);
+    assert!(!demo.join("docs/why").exists());
 }

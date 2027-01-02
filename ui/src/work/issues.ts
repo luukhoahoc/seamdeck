@@ -415,6 +415,13 @@ const linear: Platform = {
 
 const PLATFORMS: Record<Target["platform"], Platform> = { gitlab, github, linear };
 
+/** One raw tracker issue as a Ticket, for lists read outside a view (today/inbox.ts). */
+export const parseTicket = (t: Target, it: Raw): Ticket => ({ ...PLATFORMS[t.platform].parse(t, it), raw: it });
+
+/** Linear: the signed-in user's open issues in every team. */
+export const linearMine = (t: Target): Req =>
+  gql(t, `query { viewer { assignedIssues(first: 100, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled"] } } }) { nodes { ${LINEAR_FIELDS} } } } }`, {});
+
 export interface LinearState {
   id: string;
   name: string;

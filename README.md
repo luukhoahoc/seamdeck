@@ -7,8 +7,8 @@
 <h1 align="center">seamdeck</h1>
 
 <p align="center">
-  <b>Your agent says it's done. Ask the branch.</b><br>
-  Seamdeck ties each check to the commit it covered, so yesterday's green test can't vouch for today's code.<br>
+  <b>Find the code and the decisions behind it.</b><br>
+  Seamdeck links source, architecture and verified project memory to the issues you ship.<br>
   <sub>A Rust CLI and MCP server, with a view in VS Code, OpenChamber, your agent app or a browser.</sub>
 </p>
 
@@ -20,81 +20,35 @@
   <a href="https://github.com/LuuKhoaHoc/seamdeck/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/images/topic-dark.webp">
-  <img src="https://raw.githubusercontent.com/LuuKhoaHoc/seamdeck/main/docs/images/topic-light.webp" alt="A Seamdeck topic with sample data: two checks pass, one fails, one is not verified, and a check that CI passed is marked as needing a recheck">
-</picture>
-</p>
+> [!NOTE]
+> This checkout contains the Compound development preview. The last published build still uses the old Insight workflow. See the [v0.10.1 README](https://github.com/LuuKhoaHoc/seamdeck/tree/v0.10.1#readme) for that version. Do not install this preview over an active ERP integration.
 
-CI passed the lockout test. Then someone changed the lockout from 15 minutes to 60. The chat still says the test passed, and the branch knows better:
+[Quick start](#quick-start) · [Install](#install) · [VS Code](#vs-code) · [Zed](#zed) · [OpenChamber](#openchamber) · [Connect your agent](#connect-your-agent) · [Develop](#develop)
 
-```text
-$ seamdeck gate --topic RL --base main
-✗ [check.stale] CHK-RL-01 needs a new look: 1 covered file(s) changed since 51e8c85
-    fix: check it again at HEAD and record the verdict with its commit
-not ok: 1 violation(s), 0 warning(s)
-```
+## Quick start
 
-- **Start with the issue.** See tickets, pull requests and pipelines together in Work. Connect GitLab, GitHub or Linear. Tracker writes are off by default.
-- **Keep the evidence with the code.** Insight stores the decision, the check and the commit it covered in `docs/insights/<topic>/insight.json`. A different agent can pick up the same record tomorrow.
-- **Gate the merge.** `seamdeck gate` flags open blockers, stale or failing checks and changed files no check covers. It reports what's missing without changing your files.
-
-[Overview](https://github.com/LuuKhoaHoc/seamdeck/blob/main/docs/overview.md) · [See it work](#see-it-work) · [Install](#install) · [VS Code](#vs-code) · [Zed](#zed) · [OpenChamber](#openchamber) · [Connect your agent](#connect-your-agent) · [Other hosts](#other-hosts) · [Develop](#develop)
-
-## See it work
-
-From a [Seamdeck checkout](https://github.com/LuuKhoaHoc/seamdeck), try the bundled example. No account, server or tracker connection needed.
+Build the preview locally, then run it in the Git checkout you want to explore:
 
 ```sh
-seamdeck validate fixtures/insight-demo
+cargo build --release --locked --bin seamdeck
 ```
 
-```text
-error: fixtures/insight-demo/docs/insights/broken-draft/insight.json#: [json] invalid JSON at line 7, column 0: EOF while parsing a list at line 7 column 0
-topics: 3, checks: 20 (3 retired), invalid files: 1, errors: 1, warnings: 0
-```
-
-The [broken draft](https://github.com/LuuKhoaHoc/seamdeck/tree/main/fixtures/insight-demo/docs/insights/broken-draft) is deliberate. The command exits `1`, names the bad file and still counts the checks in the three valid topics. [Login rate limit](https://github.com/LuuKhoaHoc/seamdeck/blob/main/fixtures/insight-demo/docs/insights/login-rate-limit/insight.json) is one of them.
-
-In your own Git repository, start with a preview:
+From the Seamdeck source checkout, capture the preview binary's absolute path before changing directories. This does not replace your installed binary:
 
 ```sh
-seamdeck init --dry-run
-seamdeck init
+preview="$PWD/target/release/seamdeck"
+cd /path/to/the/repository
+"$preview" arch
+"$preview" why path/to/file.ts
+"$preview" path path/to/entry.ts path/to/service.ts
+"$preview" refresh
 ```
 
-`init` writes the code map to `docs/insights/base.json` and `docs/insights/MAP.md`. Once you have a topic, run `seamdeck gate --topic <topic-id> --base origin/main` before opening a pull request. Use your actual base branch.
+`arch` shows module boundaries, dependency layers and decisions linked to them. `why` and `path` give bounded source-backed reading hints, not a list of files to edit. If a relation isn't indexed, search the relevant source directly. Run them when needed from the CLI, MCP, or panel. The default ship prompt does not suggest graph queries.
 
-| Command | Question it answers |
-|---|---|
-| `seamdeck validate` | Can the next agent read the topic files? |
-| `seamdeck gate --mode lite` | Are there known failures or open blockers? |
-| `seamdeck gate` | Does passing evidence cover the changed files too? |
-| `seamdeck flow --topic T` | Which step is this work at, and whose turn is it? |
-| `seamdeck export --format mr` | What checks can I paste into the review? |
-| `seamdeck export --format csv` | What can I hand to QA? |
-| `seamdeck ladder <rev>` | Which branches and release tags contain a commit. UAT stays unknown |
-| `seamdeck verify --topic T --check CHK-T-01 --source ci --run-id run-1 --covers 'src/**' --evidence URL "<cmd>"` | Run a guard, keep a receipt with check/source/run/evidence |
-| `seamdeck verify --topic T --junit report.xml --commit SHA --evidence URL` | Record a JUnit (or `--ctrf`) report on the checks whose `automated` names its tests. Runs nothing |
-| `seamdeck evidence --topic T --file receipts.jsonl` | Import offline receipts (JSONL) without running commands; duplicates are skipped |
-| `seamdeck guards --topic T` | Which guard receipts are stale |
-| `seamdeck accounts [--env uat]` | List the shared test-account pool (never prints secrets) |
+After verified work, record zero or one reusable lesson with `seamdeck record <draft.json>`. `why` lists verified records first and candidate IDs separately. Changed, broken or replaced claims do not enter ordinary agent context. `seamdeck show <id>` inspects one record, and `seamdeck refresh` lists records that need review.
 
-The gate reads recorded evidence. It does **not** run your test suite, but in `full` mode a `pass` that covers the change needs a passing receipt at its commit (`evidence.unproven`), and any failing receipt there contradicts it. `seamdeck verify` exits 1 when the guard fails. It runs the command with `sh`, so where there is none (plain Windows) import a receipt with `seamdeck evidence` instead. A receipt proves that a run was recorded, not that it was meaningful: run it in CI when that matters. Exit codes: `0` passed, `1` violations, `2` usage or Git error.
-
-### Test reports from CI
-
-Give a check the test that proves it, then let CI record the result instead of the agent:
-
-```bash
-# insight.json: {"id": "CHK-T-01", "automated": "tests/test_login.py", ...}
-seamdeck verify --topic T --junit junit.xml --commit "$CI_COMMIT_SHA" --evidence "$CI_JOB_URL"
-```
-
-`automated` must name, in full, one of: a test file (read from `--root`, the repository root by default), a suite or class of the report, a pytest module (`tests/test_login.py` for `tests.test_login`), or a Cargo integration test (`crates/x/tests/login.rs`, which nextest reports as `x::login`; `cargo test` itself writes no JUnit). Any failing test there is a `fail`, at least one passing test is a `pass`, and a check whose tests were all skipped or are not in the report keeps its verdict and is listed. A `fail` that a person recorded stays until a person changes it, a report `pass` never replaces a `fail` at the same commit, and nothing replaces a verdict from a newer commit. Exit codes: `0` all recorded results passed, `1` a check failed, `2` nothing could be recorded.
-
-A report is not signed, so it proves as much as whoever wrote it: run this in the job that ran the tests. `seamdeck gate` and the Insight page say who proves each pass: `ci` (a report), `run` (a command seamdeck ran), `person`, `claimed` (only the author's word) or `contradicted` (a recorded run failed).
+Use `seamdeck migrate` for a read-only inventory of old files and potential callers. The panel never deletes them. Review the resulting list in the exact checkout before deciding what to do.
 
 ## Install
 
@@ -183,24 +137,17 @@ OpenCode, and OpenChamber with it, reads the server from `opencode.jsonc`:
 { "mcp": { "seamdeck": { "type": "local", "command": ["seamdeck", "mcp"], "enabled": true } } }
 ```
 
-Ask the agent to call `seamdeck_map` before exploring and `seamdeck_context` when it starts a task. A branch like `feat/12-login` matches a topic whose tracker reference ends in `#12`.
+In the development preview, use:
 
-- `seamdeck_record_decision` captures a choice and its rationale.
-- `seamdeck_record_check` records what passed or failed, with evidence and a commit.
-- `seamdeck_record_affect` updates one place a decision touches, once it is in sync or ruled out.
-- `seamdeck_record_open_item` leaves a question for a person.
-- `seamdeck_record_flow` moves a topic through its project flow.
-- `seamdeck_gate` checks the branch before the agent reports completion.
+| Tool | When to call it |
+|---|---|
+| `seamdeck_map` | Find modules, entry files and docs in a repo you don't know. |
+| `seamdeck_arch` | See architecture and verified decisions for work spanning modules. |
+| `seamdeck_why` / `seamdeck_path` | Find source worth reading, with a reason for each edge. |
+| `seamdeck_show` / `seamdeck_refresh` | Inspect one record or find claims that need revalidation. |
+| `seamdeck_record` | Propose a scoped candidate after verified work, if the host allows writes. |
 
-### Project flow
-
-Work that is more than a quick fix can follow one flow: spec, build, verify, review. The **Standard** level asks for your approval of the direction and of the result. **Full** adds a plan, and has the riskiest part built and approved before the rest. A typo needs neither, and topics without a flow work as before.
-
-The topic page, the issue drawer and the merge request drawer show the current step, whose turn it is and one next action. Prompts are placed in your composer or copied. Seamdeck never runs an agent, and a host that can only send asks you first.
-
-The session that built the work can't review it. The agent starts a fresh subagent, fixes what it finds, then starts another one. An approval stops counting when the brief or the meaning of a check changes, and a review when the covered code does. These records are a trace, not a lock: anyone who can edit the repository can edit them.
-
-These tools can update repository files. Invalid updates leave the file unchanged. Tracker permissions are separate: enable writes per host in **Settings → Hosts** or with `seamdeck host <id> --write on`. Changes are audited. Keep tracker credentials out of Git. Launchers that need them can read an owner-only `~/.config/seamdeck/secrets.env` (mode `600`).
+Work boards, issues, pull requests and pipelines still use the connected tracker. Seamdeck does not run the agent or approve a change. The repository's workflow owns its approvals and tests. Enable host writes only where you intend to let the host make changes.
 
 ## Other hosts
 
@@ -208,11 +155,11 @@ These tools can update repository files. Invalid updates leave the file unchange
 |---|---|---|
 | [Antigravity Desktop](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts/antigravity) | Plugin sidebar | Separate from Antigravity IDE. Tested on Linux. |
 | [Claude Desktop](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts/claude-desktop) | MCP App in chat or the side panel | Confirm the `.mcpb` install. Chat tested on Linux; the Code tab is not supported. |
-| [Claude Code](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts/claude-code) | MCP tools, `insight-files`, `seamdeck-ship`, `/seamdeck` | `/seamdeck` starts `seamdeck web` and opens the app in your browser; Claude Code has no webview. Covered by the plugin tests, not tried in a live session. |
+| [Claude Code](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts/claude-code) | MCP tools, `compound`, `seamdeck-ship`, `/seamdeck` | `/seamdeck` starts `seamdeck web` and opens the app in your browser; Claude Code has no webview. Covered by the plugin tests, not tried in a live session. |
 | Codex | Side panel tab and sidebar page (MCP App) | The installer adds the plugin. By hand, unpack `seamdeck-codex-<os>.zip`, then run `codex plugin marketplace add <dir>` and `codex plugin add seamdeck@seamdeck`. |
 | Hermes Desktop | Sidebar or `/seamdeck` | The plugin uses the local service. Tested on Linux. |
 | Browser | `seamdeck web --ui ui/dist` | Build the UI below first. The server binds to loopback and uses a one-run token. |
-| T3 Code, DeepSeek Harness | Read-only Insight view | Local packages; not verified in live sessions. |
+| T3 Code, DeepSeek Harness | Read-only legacy Insight view (explicit opt-in) | Compatibility packages; not verified in live sessions. |
 
 If the clipboard is unavailable, Seamdeck tries the system clipboard through the core, then shows selected text for manual copying. The [installation guide](https://github.com/LuuKhoaHoc/seamdeck/blob/main/docs/INSTALL_AGENT.md) covers managed profiles, restarts and removal.
 
@@ -234,7 +181,7 @@ npm --prefix hosts/vscode test
 npm --prefix hosts/openchamber test
 ```
 
-`cargo run -- schema` regenerates the JSON Schema and TypeScript types. `build/package-vscode.sh`, `build/package-harnesses.sh` and `build/package-openchamber.sh` take a new absolute path outside the checkout: a `.vsix` file, a directory and a directory, respectively. Build native packages on their target platform.
+`SEAMDECK_LEGACY_INSIGHT=1 cargo run -- schema` regenerates the compatibility schema and TypeScript declarations. `build/package-vscode.sh`, `build/package-harnesses.sh` and `build/package-openchamber.sh` take a new absolute path outside the checkout: a `.vsix` file, a directory and a directory, respectively. Build native packages on their target platform.
 
 [Overview](https://github.com/LuuKhoaHoc/seamdeck/blob/main/docs/overview.md) · [Contributing](https://github.com/LuuKhoaHoc/seamdeck/blob/main/CONTRIBUTING.md) · [Host adapters](https://github.com/LuuKhoaHoc/seamdeck/tree/main/hosts) · [Schema](https://github.com/LuuKhoaHoc/seamdeck/tree/main/schema) · [Specifications](https://github.com/LuuKhoaHoc/seamdeck/tree/main/docs/spec) · [Issues](https://github.com/LuuKhoaHoc/seamdeck/issues) · [Releases](https://github.com/LuuKhoaHoc/seamdeck/releases)
 

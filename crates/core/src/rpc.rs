@@ -18,7 +18,7 @@ use crate::model::{Actor, ActorKind, ApprovalVia};
 use crate::work::config::{self, WorkConfig};
 use crate::work::guard::{Auth, HttpRequest};
 use crate::work::{WorkError, list_cache, transport};
-use crate::{export, files, flow, gate, insight, prompt};
+use crate::{compound, export, files, flow, gate, graph, insight, prompt};
 
 /// Version of this contract (BR-X02). Adapters declare the range they speak, e.g. `>=1.0 <2`.
 pub const API_VERSION: &str = "1.0.0";
@@ -82,7 +82,7 @@ impl From<WorkError> for RpcError {
     }
 }
 
-pub const METHODS: [&str; 32] = [
+pub const METHODS: [&str; 43] = [
     "ping",
     "os.notify",
     "os.copy",
@@ -101,6 +101,17 @@ pub const METHODS: [&str; 32] = [
     "work.host.set",
     "work.check",
     "work.audit.list",
+    "compound.list",
+    "compound.forRef",
+    "compound.why",
+    "compound.path",
+    "compound.arch",
+    "compound.show",
+    "compound.refresh",
+    "compound.record",
+    "compound.shipPrompt",
+    "release.check",
+    "release.repo",
     "insight.projects",
     "insight.stamp",
     "insight.read",
@@ -124,6 +135,12 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
             ctx.host
         )));
     }
+    if method.starts_with("insight.")
+        && !matches!(method, "insight.projects" | "insight.language")
+        && !crate::repo::legacy_insight_enabled()
+    {
+        return Err(RpcError { code: -32601, kind: "MethodNotFound", message: "legacy Insight RPC is disabled; use Compound or inspect old files with seamdeck migrate".into() });
+    }
     match method {
         "ping" => {
             let cfg = load(ctx)?;
@@ -133,7 +150,7 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 "seamdeck": env!("CARGO_PKG_VERSION"),
                 "host": ctx.host,
                 "transport": ctx.transport,
-                "features": ["work", "insight"],
+                "features": ["work", "insight", "compound", "release"],
                 "capabilities": {"write": h.write, "insightDelete": h.insight_delete},
             }))
         }
@@ -364,7 +381,8 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
         "insight.projects" => {
             if params.get("project").is_some() {
                 let root = project(params)?;
-                let (roots, partial) = crate::projects::nested(&root);
+                let (roots, partial) =
+                    crate::projects::nested_mode(&root, crate::repo::legacy_insight_enabled());
                 return Ok(json!({"roots": roots, "partial": partial}));
             }
             let home = std::env::home_dir().unwrap_or_default();
@@ -374,6 +392,40 @@ pub fn dispatch(ctx: &Context, method: &str, params: &Value) -> Result<Value, Rp
                 .unwrap_or(false);
             Ok(json!({"projects": crate::projects::discover_cached(&home, refresh)}))
         }
+        "compound.list"
+        | "compound.forRef"
+        | "compound.why"
+        | "compound.path"
+        | "compound.arch"
+        | "compound.show"
+        | "compound.refresh"
+        | "compound.record"
+        | "compound.shipPrompt" => {
+            let root = project(params)?;
+            if method == "compound.record" && !load(ctx)?.host(&ctx.host).write {
+                return Err(WorkError::Permission(
+                    "this host may not record Compound entries; enable writes in Settings".into(),
+                )
+                .into());
+            }
+            compound_call(&root, method, params).map_err(|e| WorkError::Invalid(e).into())
+        }
+        // How much of each merged commit is in a branch. Reads git objects only.
+        "release.check" => {
+            let root = project(params)?;
+            let commits: Vec<String> = serde_json::from_value(params["commits"].clone())
+                .map_err(|_| RpcError::params("commits must be a list of commit ids"))?;
+            let report = crate::release::check(
+                &root,
+                str_param(params, "target")?,
+                str_param(params, "source")?,
+                &commits,
+            )
+            .map_err(WorkError::Invalid)?;
+            Ok(json!(report))
+        }
+        // The tracker project, branches and tags of a checkout; the remote's credentials stay out.
+        "release.repo" => Ok(json!(crate::release::repo(&project(params)?))),
         "insight.stamp" => Ok(insight::stamp(&project(params)?)?),
         "insight.read" => Ok(insight::read(&project(params)?)?),
         "insight.file" => Ok(insight::file(
@@ -655,8 +707,104 @@ pub fn check_requires(range: &str) -> Result<(), RpcError> {
     }
 }
 
+/// Shared transport payloads. The caller owns project scoping and write permissions.
+pub fn compound_call(
+    root: &std::path::Path,
+    method: &str,
+    params: &Value,
+) -> Result<Value, String> {
+    let get = |key: &str| {
+        params[key]
+            .as_str()
+            .ok_or_else(|| format!("{key} must be a string"))
+    };
+    let graph = || graph::Graph::load(root, graph::cache_dir().as_deref());
+    let value = match method {
+        "compound.list" => {
+            let old = std::fs::symlink_metadata(root.join("docs/insights")).is_ok();
+            return Ok(json!({"entries": compound::list(root)?, "legacy_found": old}));
+        }
+        "compound.forRef" => {
+            let refs: Vec<String> = serde_json::from_value(params["refs"].clone())
+                .map_err(|_| "refs must be a list of strings")?;
+            if refs.len() > 8 {
+                return Err("provide at most eight issue or MR references".into());
+            }
+            let records: Vec<_> = compound::list(root)?.into_iter()
+                .filter(|e| e.status == compound::Status::Verified && refs.iter().any(|r|r.eq_ignore_ascii_case(&e.record.draft.reference)))
+                .take(8).map(|e|json!({"id":e.record.id,"title":e.record.draft.title,"kind":e.record.draft.kind})).collect();
+            return Ok(json!({"records":records}));
+        }
+        "compound.why" => {
+            let selectors: Vec<String> = serde_json::from_value(params["selectors"].clone())
+                .map_err(|_| "selectors must be a list of strings")?;
+            if selectors.is_empty()
+                || selectors.len() > 8
+                || selectors
+                    .iter()
+                    .any(|q| q.trim().is_empty() || q.chars().any(char::is_control))
+            {
+                return Err("provide 1–8 nonempty file paths, keywords or issue references".into());
+            }
+            let memories = compound::list(root)?;
+            let verified = compound::relevant(&memories, &selectors);
+            let mut candidates = compound::candidate_ids(&memories, &selectors).peekable();
+            let mut answer = match graph()?.navigation(&selectors) {
+                Ok(answer) => answer,
+                Err(_) if !verified.is_empty() || candidates.peek().is_some() => {
+                    graph::GraphAnswer {
+                        text: String::new(),
+                        seeds: vec![],
+                        links: vec![],
+                    }
+                }
+                Err(e) => return Err(e),
+            };
+            if !verified.is_empty() || candidates.peek().is_some() {
+                let references = verified
+                    .into_iter()
+                    .map(|e| format!("{} [verified] {}\n", e.record.id, e.record.draft.title));
+                let pointers = candidates.map(|id| {
+                    format!("{id} [candidate, unverified] Inspect with: seamdeck show {id}\n")
+                });
+                answer.text = compound::bounded(
+                    references
+                        .chain(pointers)
+                        .chain(answer.text.lines().map(|line| format!("{line}\n"))),
+                );
+            }
+            serde_json::to_value(answer)
+        }
+        "compound.path" => {
+            serde_json::to_value(graph()?.path_with_records(root, get("from")?, get("to")?)?)
+        }
+        "compound.arch" => {
+            let arch = graph()?.architecture(root)?;
+            let text = arch.summary(params["module"].as_str())?;
+            return Ok(
+                json!({"text":text,"modules":arch.modules,"edges":arch.edges,"cycles":arch.cycles,"skipped_files":arch.skipped_files}),
+            );
+        }
+        "compound.show" => serde_json::to_value(compound::show(root, get("id")?)?),
+        "compound.refresh" => serde_json::to_value(compound::refresh(root)?),
+        "compound.record" => {
+            let draft =
+                serde_json::from_value(params["draft"].clone()).map_err(|e| e.to_string())?;
+            let record = compound::record(root, draft, None)?;
+            return Ok(json!({"id":record.id,"status":"candidate"}));
+        }
+        "compound.shipPrompt" => {
+            return Ok(
+                json!({"text":prompt::compound_ship(root,get("ref")?,params["url"].as_str(),params["title"].as_str(),params["branch"].as_str())?,"topic":null}),
+            );
+        }
+        _ => return Err("unknown Compound method".into()),
+    };
+    value.map_err(|e| e.to_string())
+}
+
 fn project(params: &Value) -> Result<PathBuf, RpcError> {
-    Ok(insight::project_dir(str_param(params, "project")?)?)
+    Ok(crate::repo::project_dir(str_param(params, "project")?)?)
 }
 
 /// `topic` / `ref` / `branch`, as `seamdeck_context` reads them (BR-C01).
@@ -985,19 +1133,21 @@ mod files_rpc {
     }
 
     #[test]
-    fn explicit_project_scan_does_not_require_a_git_root() {
+    fn explicit_v2_project_scan_finds_git_roots_not_old_topics() {
         let tmp = tempfile::tempdir().unwrap();
         let child = tmp.path().join("suite/module");
         let topic = child.join("docs/insights/login");
         std::fs::create_dir_all(&topic).unwrap();
         std::fs::write(topic.join("insight.json"), "{}").unwrap();
+        let project = tmp.path().join("suite/v2-module");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
         let result = dispatch(
             &ctx(tmp.path()),
             "insight.projects",
             &json!({"project": tmp.path()}),
         )
         .unwrap();
-        assert_eq!(result, json!({"roots": [child], "partial": false}));
+        assert_eq!(result, json!({"roots": [project], "partial": false}));
     }
 
     #[test]

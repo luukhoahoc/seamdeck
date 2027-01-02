@@ -72,20 +72,19 @@ test('Windows bundle serves the active project without a daemon', { skip: !proce
   const ping = await post(port, { method: 'ping', project });
   assert.equal(ping.body.result?.host, 'openchamber', JSON.stringify(ping.body.error));
   assert.equal(ping.body.result.capabilities.write, false);
-  const read = await post(port, { method: 'insight.read', params: { project: root }, project });
-  assert.equal(read.body.result.topics.length, 3);
-  assert.equal(read.body.result.errors.length, 1);
+  const read = await post(port, { method: 'compound.list', params: { project: root }, project });
+  assert.deepEqual(read.body.result, { entries: [], legacy_found: true });
   assert.equal((await post(port, { method: 'ping', project }, { token: 'wrong' })).status, 401);
 });
 
-test('forwards one command as host "openchamber" and scopes insight to the open project', async t => {
+test('forwards one command as host "openchamber" and scopes Compound to the open project', async t => {
   const seen = [];
   const { socketPath, hellos } = await fakeCore(t, request => {
     seen.push(request);
     return { result: { ok: true } };
   });
   const port = await serve(t, socketPath);
-  const reply = await post(port, { method: 'insight.read', params: { project: '/elsewhere' }, project: '/work/repo' });
+  const reply = await post(port, { method: 'compound.list', params: { project: '/elsewhere' }, project: '/work/repo' });
   assert.deepEqual(reply, { status: 200, body: { result: { ok: true } } });
   assert.deepEqual(hellos, [{ host: 'openchamber', requires: '>=1.0 <2' }]);
   assert.deepEqual(seen[0].params, { project: '/work/repo' });
@@ -97,9 +96,11 @@ test('answers insight.projects itself with the open project, and refuses methods
   assert.deepEqual((await post(port, { method: 'insight.projects', params: {}, project: '/work/repo' })).body, {
     result: { projects: [{ path: '/work/repo', name: 'repo' }] },
   });
-  const refused = await post(port, { method: 'process.exec', params: {}, project: '/work/repo' });
-  assert.equal(refused.body.error.code, -32601);
-  assert.equal(refused.body.error.data.kind, 'MethodNotFound');
+  for (const method of ['process.exec', 'insight.read']) {
+    const refused = await post(port, { method, params: {}, project: '/work/repo' });
+    assert.equal(refused.body.error.code, -32601);
+    assert.equal(refused.body.error.data.kind, 'MethodNotFound');
+  }
 });
 
 test('passes a core error through with its code and kind', async t => {

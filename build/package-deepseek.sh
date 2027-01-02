@@ -19,7 +19,7 @@ if (!asset.isFile() || asset.size === 0 || asset.size > 512 * 1024) fail('Expect
 const patch = [{insert: [{
   id: 'mcp-server-seamdeck',
   name: '@deepseek-ai/dsh-mcp-manager/server',
-  config: {serverName: 'seamdeck', transport: 'stdio', command: binary, args: ['mcp', '--project', project, '--app-html', html]},
+  config: {serverName: 'seamdeck', transport: 'stdio', command: binary, args: ['mcp', '--legacy-insight', '--project', project, '--app-html', html]},
 }]}];
 // JSON is valid YAML and keeps literal paths as single argv items.
 fs.mkdirSync(out, {mode: 0o700});

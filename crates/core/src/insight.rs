@@ -7,8 +7,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 #[cfg(not(unix))]
 use std::time::UNIX_EPOCH;
@@ -30,17 +28,7 @@ fn invalid(m: impl Into<String>) -> WorkError {
     WorkError::Invalid(m.into())
 }
 
-/// The project a host names must be an absolute path to a directory.
-pub fn project_dir(project: &str) -> Result<PathBuf, WorkError> {
-    let p = PathBuf::from(project);
-    if !p.is_absolute() {
-        return Err(invalid("project must be an absolute path"));
-    }
-    if !p.is_dir() {
-        return Err(invalid(format!("{project}: not a directory")));
-    }
-    Ok(p)
-}
+pub use crate::repo::project_dir;
 
 fn root(project: &Path) -> PathBuf {
     project.join(DEFAULT_ROOT)
@@ -101,8 +89,6 @@ fn topic_files(project: &Path) -> Result<(Vec<PathBuf>, Vec<Value>), WorkError> 
     Ok((files, errors))
 }
 
-/// Monotonic counter bumped whenever Seamdeck itself mutates insight files.
-static REVISION: AtomicU64 = AtomicU64::new(1);
 /// A cached reply with the stamp it was built from.
 type Stamped<K> = LazyLock<Mutex<HashMap<K, (String, Value)>>>;
 static READ_CACHE: Stamped<PathBuf> = LazyLock::new(Mutex::default);
@@ -110,13 +96,11 @@ static STALE_CACHE: Stamped<(PathBuf, String)> = LazyLock::new(Mutex::default);
 const MAX_CACHE_PROJECTS: usize = 32;
 const MAX_STALE_ENTRIES: usize = 256;
 
-pub fn revision() -> u64 {
-    REVISION.load(Ordering::Relaxed)
-}
+pub use crate::repo::revision;
 
 /// Drop cached insight reads and staleness verdicts for `project` and bump the revision.
 pub fn invalidate(project: &Path) {
-    REVISION.fetch_add(1, Ordering::Relaxed);
+    crate::repo::changed();
     let key = project.to_path_buf();
     if let Ok(mut cache) = READ_CACHE.lock() {
         cache.remove(&key);
@@ -555,20 +539,7 @@ pub fn delete(project: &Path, path: &str, allowed: bool) -> Result<Value, WorkEr
 
 // ---- stale (BR-N08) ----
 
-pub(crate) fn git(project: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(project)
-        .args(["-c", "core.fsmonitor=false", "--no-pager"])
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
+pub(crate) use crate::repo::git;
 
 pub(crate) fn is_sha(s: &str) -> bool {
     (7..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())

@@ -7,6 +7,7 @@
         command: seamdeck
         args:
           - mcp
+          - --legacy-insight
           - --project
           - /ABSOLUTE/PROJECT
           - --app-html

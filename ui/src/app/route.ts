@@ -8,6 +8,8 @@ import { createContext, createElement, type ReactNode, useCallback, useContext, 
 export type Route =
   | { page: "home" }
   | { page: "settings"; tab: string | null }
+  | { page: "today"; params: URLSearchParams }
+  | { page: "release"; params: URLSearchParams }
   | { page: "view"; id: string; params: URLSearchParams }
   | { page: "insight"; params: URLSearchParams };
 
@@ -15,6 +17,7 @@ export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#/, "").split("?");
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
   if (parts[0] === "settings") return { page: "settings", tab: parts[1] ?? null };
+  if (parts[0] === "today" || parts[0] === "release") return { page: parts[0], params: new URLSearchParams(query) };
   if (parts[0] === "insight") return { page: "insight", params: new URLSearchParams(query) };
   if (parts[0] === "v" && parts[1]) return { page: "view", id: parts[1], params: new URLSearchParams(query) };
   return { page: "home" };
@@ -25,6 +28,15 @@ export function viewHref(id: string, params?: URLSearchParams | Record<string, s
   for (const [k, v] of [...q.entries()]) if (!v) q.delete(k);
   const s = q.toString();
   return `#/v/${encodeURIComponent(id)}${s ? `?${s}` : ""}`;
+}
+
+/** `#/<page>` with some parameters changed; null or "" removes one. */
+export function pageHref(page: "today" | "release" | "insight", params: URLSearchParams, patch: Record<string, string | null>): string {
+  const q = new URLSearchParams(params);
+  for (const [k, v] of Object.entries(patch)) if (v == null || v === "") q.delete(k);
+    else q.set(k, v);
+  const s = q.toString();
+  return `#/${page}${s ? `?${s}` : ""}`;
 }
 
 /** Holds the current `#/...` href. */

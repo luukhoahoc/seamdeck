@@ -428,7 +428,7 @@ function CheckRow({ tone, children }: { tone: Tone; children: ReactNode }) {
   );
 }
 
-type MrTab = "overview" | "changes" | "commits" | "pipeline";
+export type MrTab = "overview" | "changes" | "commits" | "pipeline";
 
 /**
  * One merge request: Overview (checks, description, activity), Changes (diff per file), Commits,
@@ -443,6 +443,8 @@ export function MrDrawer(props: {
   onChange: (m: Mr) => void;
   onClose: () => void;
   extra?: (m: MrView) => ReactNode;
+  /** Above the description: what decides whether the change is finished. */
+  facts?: ReactNode;
   /** Emoji reactions on the merge request and its comments; `subject` names the MR itself. */
   reactions?: ReactionClient;
   subject?: (m: Mr) => string | undefined;
@@ -454,6 +456,8 @@ export function MrDrawer(props: {
   people?: Load;
   peopleKey?: string;
   knownLabels?: string[];
+  /** The tab it opens on. */
+  tab?: MrTab;
 }) {
   const t = useT();
   const host = useHost();
@@ -468,7 +472,7 @@ export function MrDrawer(props: {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [stale, setStale] = useState(false);
-  const [tab, setTab] = useState<MrTab>("overview");
+  const [tab, setTab] = useState<MrTab>(props.tab ?? "overview");
   const [askCi, ciDialog] = useConfirmedCi();
   const [editing, setEditing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -476,7 +480,7 @@ export function MrDrawer(props: {
   useEffect(() => {
     setMr(props.mr);
     setStale(false);
-    setTab("overview");
+    setTab(props.tab ?? "overview");
     setEditing(false);
     setReviewing(false);
     // Lists can be stale or (GitHub) carry no merge state: read the item once it opens.
@@ -755,6 +759,8 @@ export function MrDrawer(props: {
               </Prop>
             ) : null}
           </dl>
+
+          {props.facts}
 
           <section className="sd-section">
             <div className="sd-section-head">

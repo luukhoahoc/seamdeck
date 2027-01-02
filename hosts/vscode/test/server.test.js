@@ -14,10 +14,11 @@ test('maps supported editor names to fixed core host ids', () => {
   assert.equal(hostId('Antigravity IDE'), 'antigravity-ide');
 });
 
-test('accepts only declared RPC methods and forces Insight to the selected workspace', () => {
-  assert.deepEqual(validateRpc('insight.read', { project: '/elsewhere', topic: 'base' }, '/repo'), {
-    project: '/repo', topic: 'base',
+test('scopes Compound to the selected workspace and refuses retired methods', () => {
+  assert.deepEqual(validateRpc('compound.why', { project: '/elsewhere', selectors: ['src/a.ts'] }, '/repo'), {
+    project: '/repo', selectors: ['src/a.ts'],
   });
+  assert.throws(() => validateRpc('insight.read', {}, '/repo'), { code: -32601 });
   assert.throws(() => validateRpc('hello', {}, '/repo'), { code: -32601 });
   assert.throws(() => validateRpc('process.exec', {}, '/repo'), { code: -32601 });
 });

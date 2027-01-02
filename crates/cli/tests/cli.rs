@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn bin() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_seamdeck"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_seamdeck"));
+    command.env("SEAMDECK_LEGACY_INSIGHT", "1");
+    command
 }
 
 fn repo_root() -> PathBuf {
@@ -136,6 +138,7 @@ fn runs_without_python_or_node_on_path() {
     let empty = tempfile::tempdir().unwrap();
     let o = bin()
         .env_clear()
+        .env("SEAMDECK_LEGACY_INSIGHT", "1")
         .env("PATH", empty.path())
         .arg("validate")
         .arg(demo())
@@ -460,10 +463,8 @@ fn export_and_prompt_print_to_stdout() {
         .unwrap();
     let (out, err) = text(&o);
     assert_eq!(o.status.code(), Some(0), "{err}");
-    assert!(
-        out.contains("seamdeck gate --ref demo#12 --mode full"),
-        "{out}"
-    );
+    assert!(out.contains("Record zero or one"), "{out}");
+    assert!(!out.contains("seamdeck gate"), "{out}");
 }
 
 /// `seamdeck … | head -1`: the reader leaves early. No panic, and the exit code still answers.

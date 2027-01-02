@@ -84,6 +84,7 @@ impl Env {
         let home = self.dir.path();
         let mut c = Command::new(program);
         c.env_clear()
+            .env("SEAMDECK_LEGACY_INSIGHT", "1")
             .env("HOME", home)
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_STATE_HOME", home.join("state"))

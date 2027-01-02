@@ -10,6 +10,6 @@ After building the CLI and HTML:
 bash build/package-deepseek.sh /absolute/new-output-dir /absolute/git-root /absolute/seamdeck /absolute/insight.html
 ```
 
-The output is `cordis.patch.yml`. For a compatible disposable DSH profile, add it as an overlay with `--patch` using the CLI help for that version. It refers to the original binary, project, and HTML paths; keep them available on the host. Do not apply it over the live profile for a smoke test.
+The output is `cordis.patch.yml`. The generated launcher opts into the legacy read-only panel explicitly; it does not enable Compound or grant host writes. For a compatible disposable DSH profile, add it as an overlay with `--patch` using the CLI help for that version. It refers to the original binary, project, and HTML paths; keep them available on the host. Do not apply it over the live profile for a smoke test.
 
 The native manager registration is tools-only. It does not add a native client slot or transfer project data to a renderer. Verify manager discovery and process teardown against the target version before relying on it.

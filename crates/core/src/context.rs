@@ -4,8 +4,7 @@
 
 use std::fs::{self, File};
 use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
@@ -42,13 +41,7 @@ pub struct Selector {
     pub branch: Option<String>,
 }
 
-/// The git top level of `dir`, or `dir` itself when it is not in a git repository.
-pub fn project_root(dir: &Path) -> PathBuf {
-    git(dir, &["rev-parse", "--show-toplevel"])
-        .map(|s| PathBuf::from(s.trim()))
-        .filter(|p| p.is_dir())
-        .unwrap_or_else(|| dir.to_path_buf())
-}
+pub use crate::repo::project_root;
 
 fn current_branch(project: &Path) -> Option<String> {
     git(project, &["rev-parse", "--abbrev-ref", "HEAD"])
@@ -452,15 +445,7 @@ pub struct CheckUpdate {
     pub by: Actor,
 }
 
-/// Now, as an RFC 3339 UTC date-time without fractions.
-pub fn now() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    chrono::DateTime::from_timestamp(i64::try_from(secs).unwrap_or(0), 0)
-        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
-        .unwrap_or_default()
-}
+pub use crate::repo::now;
 
 fn next_decision_id(decisions: &[Value]) -> String {
     let max = decisions

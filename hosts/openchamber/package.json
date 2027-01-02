@@ -20,30 +20,6 @@
         "mobile": true
       },
       "page": true,
-      "tools": [
-        {
-          "match": "seamdeck_seamdeck_gate",
-          "name": "Seamdeck gate",
-          "icon": "icon.svg",
-          "output": "card",
-          "card": {
-            "label": "{output.topic}",
-            "title": "{output.reason}{output.violations.0.message}",
-            "status": {
-              "value": "{output.ok}",
-              "tones": { "true": "success", "false": "error" }
-            },
-            "fields": [
-              { "label": "Mode", "value": "{output.mode}" },
-              { "label": "Passing checks", "value": "{output.checks.pass}" },
-              { "label": "Failing checks", "value": "{output.checks.fail}" },
-              { "label": "Not verified", "value": "{output.checks.not_verified}" },
-              { "label": "Changed files", "value": "{output.changed}" },
-              { "label": "Topic file", "value": "{output.file}" }
-            ]
-          }
-        }
-      ],
       "service": {
         "entry": "service/main.js",
         "runtime": "host",

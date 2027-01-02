@@ -156,7 +156,8 @@ export interface ReviewClient {
   retry(id: string): Promise<Pipeline>;
   ci?: PipelineControl;
   /** Changed files, GitLab-shaped: old_path, new_path, diff (unified), new/deleted/renamed_file. */
-  diffs(id: string): Promise<Raw[]>;
+  /** One page of 100 files; the next page exists while a page is full. */
+  diffs(id: string, page?: number): Promise<Raw[]>;
   /** Commits, GitLab-shaped: id, short_id, title, author_name, authored_date, web_url. */
   commits(id: string): Promise<Raw[]>;
   trace(pipelineId: string, jobId: number): Promise<string>;
@@ -374,10 +375,11 @@ function gitlabReview(t: Target, run: Run): ReviewClient {
         void (await get(req(t, "POST", `projects/${pipelineId.split(":")[0]}/jobs/${jobId}/${action}`))),
     },
     /** Changed files with their unified diff; `/changes` on GitLab before 15.7. Read only. */
-    async diffs(id: string): Promise<Raw[]> {
+    async diffs(id: string, page = 1): Promise<Raw[]> {
       try {
-        return await get<Raw[]>(req(t, "GET", `${mrPath(id)}/diffs?per_page=100`));
-      } catch {
+        return await get<Raw[]>(req(t, "GET", `${mrPath(id)}/diffs?per_page=100${page > 1 ? `&page=${page}` : ""}`));
+      } catch (e) {
+        if (page > 1) throw e; // `/changes` has no pages: it would repeat the first one
         return ((await get<Raw>(req(t, "GET", `${mrPath(id)}/changes`))).changes ?? []) as Raw[];
       }
     },

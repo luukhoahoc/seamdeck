@@ -73,7 +73,7 @@ export interface FileSaved {
 export function coreApi(h: HostPort) {
   return {
     ping: () => h.invoke<Pong>("ping"),
-    /** Repositories the user's coding harnesses know, Insight ones first. */
+    /** Repositories the user's coding harnesses know. */
     nested: (project: string) => h.invoke<{ roots: string[]; partial: boolean }>("insight.projects", { project }),
     projects: () => h.invoke<{ projects: FoundProject[] }>("insight.projects").then((r) => r.projects),
     getConfig: () => h.invoke<WorkSettings>("work.config.get"),

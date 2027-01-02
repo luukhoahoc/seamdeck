@@ -1,6 +1,6 @@
 # Install Seamdeck (guide for a coding agent)
 
-Goal: Seamdeck installed and running inside the agent apps on this machine, checked, with nothing else changed.
+This guide installs the **published release**, not the Compound development preview in this checkout. Do not install, update, or overwrite an existing plugin or binary without the user's explicit confirmation. For preview validation, build a local candidate and run the tests against isolated settings; see the [README](../README.md#quick-start).
 
 **Native Windows x64:** follow the [Windows preview](../README.md#install) instead of running the shell installer. Use only a matching Windows CI artifact or a release explicitly containing the Windows build. For OpenChamber on Windows use Add extension with `seamdeck-openchamber-win32-x64.zip`, approve the service and verify Insight in an open project. Do not install a separate CLI for the panel or substitute the generic ZIP or VSIX. Stop if that artifact is missing.
 

@@ -25,7 +25,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
-      # nextest instead of `cargo test`: it writes the JUnit report the `insight` job records.
+      # Keep JUnit as a CI artifact, separate from repository memory.
       - run: cargo nextest run --profile ci
       - uses: actions/upload-artifact@v7
         with:
@@ -36,7 +36,7 @@ jobs:
         run: cargo test -p seamdeck-core --test layout
       - name: Generated schema and TS types are up to date
         run: |
-          cargo run --quiet -- schema
+          SEAMDECK_LEGACY_INSIGHT=1 cargo run --quiet -- schema
           git diff --exit-code schema/
           # `git diff` ignores brand-new files, so also fail on untracked ones
           test -z "$(git status --porcelain -- schema/)"
@@ -82,34 +82,6 @@ jobs:
           npm --prefix hosts/openchamber test
           build/package-openchamber.sh "$RUNNER_TEMP/seamdeck-openchamber"
           (cd "$RUNNER_TEMP/seamdeck-openchamber" && zip -qr -X "$RUNNER_TEMP/seamdeck-openchamber.zip" . && unzip -t "$RUNNER_TEMP/seamdeck-openchamber.zip")
-
-  # Our own checks, judged by the test reports of this run instead of by whoever wrote them.
-  insight:
-    needs: [check, ui]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # `verify` and `gate` compare a check's commit with this one.
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/download-artifact@v5
-        with:
-          pattern: junit-*
-          merge-multiple: true
-          path: reports
-      - run: cargo build --locked -p seamdeck
-      - name: Record the test reports on docs/insights
-        run: >
-          python3 build/ci-insight.py target/debug/seamdeck "$GITHUB_SHA"
-          "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          reports/junit.xml:. reports/junit-ui.xml:ui
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: insight-record
-          path: docs/insights/
 
   windows-x64:
     runs-on: windows-latest
@@ -215,18 +187,13 @@ jobs:
           /tmp/venv/bin/seamdeck --version
       - name: Exercise the Zed configuration against the installed wheel
         run: PATH="/tmp/venv/bin:$PATH" python3 hosts/zed/smoke.py
-      - name: The packaged binary validates the demo fixture with an empty PATH (AC-X09)
+      - name: Packaged binary Help is available with an empty PATH (AC-X09)
         run: |
           mkdir -p /tmp/empty-path
-          set +e
-          env -i PATH=/tmp/empty-path /tmp/venv/bin/seamdeck validate fixtures/insight-demo >/tmp/out.txt 2>/tmp/err.txt
-          rc=$?
-          set -e
-          cat /tmp/out.txt /tmp/err.txt
-          test "$rc" = 1
-          grep -qx 'topics: 3, checks: 20 (3 retired), invalid files: 1, errors: 1, warnings: 0' /tmp/out.txt
-          test "$(grep -c '^error: ' /tmp/err.txt)" = 1
-          grep -q 'broken-draft/insight.json' /tmp/err.txt
+          env -i PATH=/tmp/empty-path /tmp/venv/bin/seamdeck --help >/tmp/out.txt
+          grep -q '^  migrate ' /tmp/out.txt
+          grep -q '^  record ' /tmp/out.txt
+          ! grep -q '^  validate ' /tmp/out.txt
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-linux-x64

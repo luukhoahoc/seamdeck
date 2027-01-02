@@ -375,7 +375,7 @@ export function githubReview(t: Target, run: Run): ReviewClient {
       const first = ids[0];
       return parseRun(first ? await get(req(t, "GET", runs(`/${first.id}`))) : {});
     },
-    diffs: async (id: string) => (await get<Raw[]>(req(t, "GET", pulls(`/${id}/files?per_page=100`)))).map(parseFile),
+    diffs: async (id: string, page = 1) => (await get<Raw[]>(req(t, "GET", pulls(`/${id}/files?per_page=100${page > 1 ? `&page=${page}` : ""}`)))).map(parseFile),
     commits: async (id: string) =>
       (await get<Raw[]>(req(t, "GET", pulls(`/${id}/commits?per_page=100`)))).map((c) => ({
         id: c.sha,

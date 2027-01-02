@@ -557,6 +557,24 @@ function useFolderPicker(onPick: (paths: string[], partial: boolean) => void, sh
   return { busy, error, open };
 }
 
+/** The folder picker on its own, for pages outside Insight. `onDone` gets the folder, or null on cancel. */
+export function PickProject({ onDone }: { onDone: (path: string | null) => void }) {
+  const host = useHost();
+  const [current, , recent] = useProject();
+  return (
+    <ProjectPicker
+      recent={recent}
+      current={current}
+      cancel={() => onDone(null)}
+      onPick={(paths) => {
+        // The one just chosen comes first, so every page follows it.
+        saveProjects([...paths, ...recent.filter((p) => p !== host.project() && !paths.includes(p))]);
+        onDone(paths[0] ?? null);
+      }}
+    />
+  );
+}
+
 function ProjectPicker(props: {
   recent: string[];
   current: string | null;

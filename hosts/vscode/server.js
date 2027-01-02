@@ -11,9 +11,9 @@ const RPC_METHODS = new Set([
   'ping', 'os.notify', 'os.copy', 'files.get', 'files.set', 'files.pickDir', 'files.save',
   'work.cli', 'work.http', 'work.upload', 'work.config.get', 'work.config.set',
   'work.config.import', 'work.host.set', 'work.check', 'work.audit.list', 'insight.projects',
-  'insight.read', 'insight.file', 'insight.stale', 'insight.forRef', 'insight.coverage',
-  'insight.delete', 'insight.gate', 'insight.export', 'insight.shipPrompt',
-  'insight.flowPrompt', 'insight.approve',   'insight.language',
+  'compound.list', 'compound.forRef', 'compound.why', 'compound.path', 'compound.arch',
+  'compound.show', 'compound.refresh', 'compound.record', 'compound.shipPrompt', 'release.check', 'release.repo',
+  'insight.language',
 ]);
 
 function hostId(appName) {
@@ -39,7 +39,7 @@ function validateRpc(method, params, projectRoot) {
     throw Object.assign(new Error('RPC params must be an object'), { code: -32602 });
   }
   const scoped = { ...params };
-  if (projectRoot && (method.startsWith('insight.') || Object.hasOwn(scoped, 'project'))) {
+  if (projectRoot && (method.startsWith('insight.') || method.startsWith('compound.') || method.startsWith('release.') || Object.hasOwn(scoped, 'project'))) {
     scoped.project = projectRoot;
   }
   return scoped;

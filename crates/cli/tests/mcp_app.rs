@@ -94,7 +94,18 @@ impl Client {
                     .arg(&p.project)
                     .arg("--app-html")
                     .arg(&p.html)
-                    .args(extra)
+                    .args(extra.iter().filter(|&&flag| flag != "test-legacy-rpc"))
+                    .env(
+                        "SEAMDECK_LEGACY_INSIGHT",
+                        if !extra.contains(&"--full")
+                            || extra.contains(&"test-legacy-rpc")
+                            || extra.contains(&"--legacy-insight")
+                        {
+                            "1"
+                        } else {
+                            "0"
+                        },
+                    )
                     .env("HOME", &p.home)
                     .env("XDG_CONFIG_HOME", p.home.join("config"))
                     .env("XDG_STATE_HOME", p.home.join("state"))
@@ -468,21 +479,15 @@ fn full_view_gets_its_own_resource_a_launcher_and_an_app_only_bridge() {
     let tools = c.call("tools/list", json!({}));
     let tools = tools["result"]["tools"].as_array().unwrap();
     let names: Vec<_> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(
-        names,
-        [
-            "seamdeck_open",
-            "seamdeck_map",
-            "seamdeck_context",
-            "seamdeck_rpc"
-        ]
-    );
+    assert_eq!(names, ["seamdeck_open", "seamdeck_rpc"]);
+    let removed = c.tool("seamdeck_context", json!({}));
+    assert_eq!(removed["error"]["code"], -32602);
     assert_eq!(tools[0]["_meta"]["ui"]["resourceUri"], APP_URI);
     let entrypoints = tools[0]["_meta"]["com.google.antigravity/ui"]["entrypoints"].to_string();
     assert!(entrypoints.contains("global") && entrypoints.contains("aux_pane"));
     assert!(!entrypoints.contains("file"));
-    assert_eq!(tools[3]["_meta"]["ui"]["visibility"], json!(["app"]));
-    assert!(tools[3]["_meta"]["ui"]["resourceUri"].is_null());
+    assert_eq!(tools[1]["_meta"]["ui"]["visibility"], json!(["app"]));
+    assert!(tools[1]["_meta"]["ui"]["resourceUri"].is_null());
 
     let read = c.call("resources/read", json!({"uri":APP_URI}));
     assert_eq!(read["result"]["contents"][0]["text"], HTML);
@@ -500,7 +505,8 @@ fn full_view_gets_its_own_resource_a_launcher_and_an_app_only_bridge() {
 #[test]
 fn full_bridge_runs_core_as_its_host_and_keeps_writes_off_until_turned_on() {
     let p = packaged(true);
-    let mut c = full_client(&p);
+    let mut c = Client::start_with(&p, &["--full", "--host", "antigravity", "test-legacy-rpc"]);
+    c.initialize(json!({"io.modelcontextprotocol/ui":{"mimeTypes":[UI_MIME]}}));
 
     let (err, info) = rpc(&mut c, "app.info", json!({}));
     assert!(!err);
@@ -563,6 +569,9 @@ fn full_bridge_refuses_bad_calls_and_is_absent_for_a_plain_client() {
     let (err, unknown) = rpc(&mut c, "no.such.method", json!({}));
     assert!(err, "{unknown}");
     assert!(unknown["error"]["message"].is_string());
+    let (err, legacy) = rpc(&mut c, "insight.read", json!({"project":p.project}));
+    assert!(err);
+    assert_eq!(legacy["error"]["code"], -32601);
 
     let mut plain = Client::start_with(&p, &FULL);
     plain.initialize(json!({}));
@@ -638,6 +647,10 @@ fn full_mode_startup_refuses_misuse_with_exit_2_and_no_protocol_output() {
     fs::write(&ok_big, vec![b'x'; 6 * 1024 * 1024]).unwrap();
 
     let cases: Vec<(&str, Vec<&std::ffi::OsStr>)> = vec![
+        (
+            "legacy panel without an opt-in",
+            vec!["--project".as_ref(), project, "--app-html".as_ref(), html],
+        ),
         (
             "--full without --app-html",
             vec!["--project".as_ref(), project, "--full".as_ref()],
@@ -791,7 +804,8 @@ fn assume_ui_gives_a_client_with_empty_capabilities_the_full_page() {
     let tools = c.call("tools/list", json!({}));
     let tools = tools["result"]["tools"].as_array().unwrap();
     assert_eq!(tools[0]["_meta"]["ui"]["resourceUri"], APP_URI);
-    assert_eq!(tools[3]["name"], "seamdeck_rpc");
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[1]["name"], "seamdeck_rpc");
     let listed = c.call("resources/list", json!({}));
     assert_eq!(listed["result"]["resources"][0]["uri"], APP_URI);
     let read = c.call("resources/read", json!({"uri":APP_URI}));
@@ -818,7 +832,16 @@ fn antigravity_unified_server_dedups_tools_caches_and_bumps_revision() {
     let mermaid_path = p.html.parent().unwrap().join("mermaid.js");
     fs::write(&mermaid_path, "/* stub mermaid */\n").unwrap();
 
-    let mut c = Client::start_with(&p, &["--full", "--host", "antigravity", "--with-tools"]);
+    let mut c = Client::start_with(
+        &p,
+        &[
+            "--full",
+            "--host",
+            "antigravity",
+            "--with-tools",
+            "--legacy-insight",
+        ],
+    );
     c.initialize(json!({
         "io.modelcontextprotocol/ui":{"mimeTypes":[UI_MIME]},
         "com.google.antigravity/ui":{"entrypoints":["aux_pane","global"]},

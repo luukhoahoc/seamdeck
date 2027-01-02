@@ -45,7 +45,7 @@ def main():
         project = pathlib.Path(directory)
         subprocess.run(["git", "init", "-q", str(project)], check=True)
         (project / "README.md").write_text(f"# {project.name}\n")
-        subprocess.run([executable, "init", str(project)], check=True, capture_output=True)
+        (project / "entry.ts").write_text("export const testValue = 1;\n")
         args = [str(project) if arg == "/absolute/path/to/your/repository" else arg
                 for arg in server["args"]]
         process = subprocess.Popen(
@@ -69,10 +69,11 @@ def main():
             process.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}) + "\n")
             process.stdin.flush()
             tools = receive(process, 2, deadline)["tools"]
-            assert "seamdeck_context" in {tool["name"] for tool in tools}
+            names = {tool["name"] for tool in tools}
+            assert "seamdeck_why" in names and "seamdeck_context" not in names
             process.stdin.write(json.dumps({
                 "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
-                    "name": "seamdeck_context", "arguments": {},
+                    "name": "seamdeck_why", "arguments": {"selectors": ["entry.ts"]},
                 },
             }) + "\n")
             process.stdin.flush()

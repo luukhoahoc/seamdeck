@@ -8,7 +8,7 @@ Zed connects to Seamdeck as a local MCP context server over stdio. Install Seamd
 2. Open [`context_servers.json`](context_servers.json), replace `/absolute/path/to/your/repository` with that root, and copy its `context_servers` object into the target project's `.zed/settings.json`. Merge the object with existing settings; do not replace the file. Review `.zed/settings.json` before committing: it is a regular project file and may expose local paths or settings. If the file is already tracked, do not put private paths in it. For a new local-only configuration, add `.zed/settings.json` to that project's `.git/info/exclude` (not the shared `.gitignore`).
 3. Open or reload that workspace in Zed. In **Settings → AI → MCP Servers**, check that `seamdeck` is active.
 
-The example uses Zed's current custom-server `context_servers` syntax (`command`, `args`, `env`), not the old `mcpServers`/`source` format. The `seamdeck_context` and `seamdeck_map` tools read project context. Seamdeck's other MCP tools can record Insight data; use Zed's tool approval prompts and inspect proposed writes.
+The example uses Zed's current custom-server `context_servers` syntax (`command`, `args`, `env`), not the old `mcpServers`/`source` format. Use `seamdeck_why` and `seamdeck_map` for read-only project navigation. `seamdeck_record` creates a candidate only when host writes are enabled; use Zed's approval prompts and inspect proposed writes.
 
 ## Open the Seamdeck UI
 
@@ -30,4 +30,4 @@ With Python 3, Git, and the installed Seamdeck executable on `PATH`, run from an
 python3 /path/to/seamdeck-source/hosts/zed/smoke.py
 ```
 
-The check parses the example, substitutes a temporary absolute Git root, and runs the installed CLI over stdio through `initialize`, `notifications/initialized`, `tools/list`, and read-only `seamdeck_context` and `seamdeck_map` calls. It confirms the returned map names the temporary project, regardless of the caller's working directory. It creates and removes only a disposable fixture; it does not edit Zed settings or require network services.
+The check parses the example, substitutes a temporary absolute Git root, and runs the installed CLI over stdio through `initialize`, `notifications/initialized`, `tools/list`, and read-only `seamdeck_why` and `seamdeck_map` calls. It confirms the returned map names the temporary project, regardless of the caller's working directory. It creates and removes only a disposable fixture; it does not edit Zed settings or require network services.

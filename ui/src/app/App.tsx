@@ -1,7 +1,7 @@
 import type { Connection } from "@schema/Connection";
 import { Boundary } from "../kit/Boundary";
 import type { View } from "@schema/View";
-import { FolderPlus, Layers, Maximize2, Menu, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { GitCompareArrows, FolderPlus, Inbox, Layers, Maximize2, Menu, PackageCheck, PanelLeftClose, PanelLeftOpen, PanelRight, Plus, Search, Settings, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Pong, coreApi } from "../core/api";
 import { useHost } from "../host/context";
@@ -19,10 +19,13 @@ import { EditDialog, type EditTarget } from "../work/ui/EditDialog";
 import { SettingsPage, type Tab } from "../settings/SettingsPage";
 import { resolve } from "../work/transport";
 import { KIND_ICON, State, WorkView } from "../work/ui/WorkView";
-import { InsightPage, useProject, useProjectPromptDismissed } from "../insight/InsightPage";
+import { InsightPage, PickProject, useProject, useProjectPromptDismissed } from "../insight/InsightPage";
+import { ChecksPage } from "../insight/ChecksPage";
+import { CompoundPage } from "../insight/CompoundPage";
 import { useOverview, useQueueCounts } from "../insight/overview";
-import { type Route, useRoute, viewHref } from "./route";
-
+import { ReleasePage } from "../release/ReleasePage";
+import { TODAY_BADGE, TodayPage } from "../today/TodayPage";
+import { type Route, pageHref, useRoute, viewHref } from "./route";
 
 const SIDE_KEY = "seamdeck.sidebar";
 const NARROW_PX = 760;
@@ -113,11 +116,12 @@ function Shell() {
     void load();
   }, [load]);
 
-  // Home opens the view marked "open first", else the first one.
+  // Home opens the view marked "open first", else Today.
   useEffect(() => {
     if (route.page !== "home" || !loaded) return;
-    const first = loaded.views.find((v) => v.id === loaded.active) ?? loaded.views[0];
+    const first = loaded.views.find((v) => v.id === loaded.active);
     if (first) go(viewHref(first.id), true);
+    else if (loaded.connections.length) go("#/today", true);
   }, [route.page, loaded, go]);
 
   useEffect(() => { setNavOpen(false); setViewQuery(""); }, [route]);
@@ -259,6 +263,17 @@ function Shell() {
           </label>
         ) : null}
         <div className="sd-side-scroll">
+          {loaded.connections.length ? (
+            <div className="sd-side-group">
+              <NavToday current={route.page === "today"} />
+              {loaded.pong.features?.includes("release") ? (
+                <a className="sd-nav" href="#/release" aria-current={route.page === "release" ? "page" : undefined}>
+                  <PackageCheck className="sd-icon" />
+                  <span className="sd-nav-text">{t("rel.title")}</span>
+                </a>
+              ) : null}
+            </div>
+          ) : null}
           {needle && !byKind.length ? <p role="status" className="sd-side-label">{t("filter.none")}</p> : null}
           {loaded.views.length === 0 ? <p className="sd-side-label">{t("nav.noViews")}</p> : null}
           {byKind.map(([kind, views]) => (
@@ -269,7 +284,7 @@ function Shell() {
               ))}
             </div>
           ))}
-          <InsightNav route={route} />
+          {loaded.pong.features?.includes("compound") ? <CompoundNav route={route} checks={loaded.connections.length > 0 && !!loaded.pong.features?.includes("release")} /> : <InsightNav route={route} />}
           <div className="sd-side-group">
             <div className="sd-side-label">{t("settings.tabs.connections")}</div>
             {loaded.connections.map((c) => (
@@ -295,7 +310,7 @@ function Shell() {
       <div className="sd-scrim" onClick={() => setNavOpen(false)} />
 
       <main className="sd-main">
-        {current || route.page === "insight" ? null : (
+        {current || route.page === "insight" || route.page === "today" || route.page === "release" ? null : (
           <header className="sd-topbar">
             {menuBtn}
             <Crumbs route={route} />
@@ -333,7 +348,48 @@ function Shell() {
   );
 }
 
-/** Insight in the sidebar (wireframes): every topic, and the smart view of those needing a person. */
+function NavToday({ current }: { current: boolean }) {
+  const t = useT();
+  const n = useBadge(TODAY_BADGE)?.count;
+  return (
+    <a className="sd-nav" href="#/today" aria-current={current ? "page" : undefined}>
+      <Inbox className="sd-icon" />
+      <span className="sd-nav-text">{t("today.title")}</span>
+      {n ? <span className="sd-nav-count">{n}</span> : null}
+    </a>
+  );
+}
+
+/** Recorded decisions keep their own addresses (`cv`, `ci`, `cf`); the bare page is the checks. */
+const isNotes = (p: URLSearchParams) => p.has("cv") || p.has("ci") || p.has("cf");
+
+function CompoundNav({ route, checks }: { route: Route; checks: boolean }) {
+  const t = useT();
+  const on = route.page === "insight";
+  const refresh = on && route.params.get("cv") === "refresh";
+  const notes = on && !refresh && (!checks || isNotes(route.params));
+  return (
+    <div className="sd-side-group">
+      <div className="sd-side-label">{t("nav.insight")}</div>
+      {checks ? (
+        <a className="sd-nav" href="#/insight" aria-current={on && !isNotes(route.params) ? "page" : undefined}>
+          <GitCompareArrows className="sd-icon" />
+          <span className="sd-nav-text">{t("chk.nav")}</span>
+        </a>
+      ) : null}
+      <a className="sd-nav" href="#/insight?cv=timeline" aria-current={notes ? "page" : undefined}>
+        <ShieldCheck className="sd-icon" />
+        <span className="sd-nav-text">{t("nav.timeline")}</span>
+      </a>
+      <a className="sd-nav" href="#/insight?cv=refresh" aria-current={refresh ? "page" : undefined}>
+        <TriangleAlert className="sd-icon" />
+        <span className="sd-nav-text">{t("nav.needsRefresh")}</span>
+      </a>
+    </div>
+  );
+}
+
+/** Sidebar for a host still running the legacy core. */
 function InsightNav({ route }: { route: Route }) {
   const t = useT();
   const host = useHost();
@@ -434,6 +490,15 @@ function Page(props: {
   const t = useT();
   const { route, loaded, go } = props;
   const promptBanner = route.page === "insight" || route.page === "settings" ? null : <ProjectPromptBanner />;
+  const page = route.page;
+  const pageParams = page === "today" || page === "release" || page === "insight" ? route.params : null;
+  // Stable while the route stands still: pages key their effects on it.
+  const setPageParams = useCallback(
+    (patch: Record<string, string | null>, replace = false) => {
+      if (pageParams && (page === "today" || page === "release" || page === "insight")) go(pageHref(page, pageParams, patch), replace);
+    },
+    [page, pageParams, go],
+  );
 
   if (route.page === "settings")
     return (
@@ -444,17 +509,34 @@ function Page(props: {
 
   if (route.page === "insight") {
     const params = route.params;
-    const setInsParams = (patch: Record<string, string | null>, replace = false) => {
-      const next = new URLSearchParams(params);
-      for (const [k, v] of Object.entries(patch)) if (v == null || v === "") next.delete(k);
-      else next.set(k, v);
-      const s = next.toString();
-      go(`#/insight${s ? `?${s}` : ""}`, replace);
-    };
+    const setInsParams = setPageParams;
+    if (loaded.pong.features?.includes("compound")) {
+      if (params.get("pick") === "1")
+        return (
+          <>
+            <header className="sd-topbar">{props.lead}</header>
+            <PickProject onDone={(path) => setInsParams(path ? { pick: null, repo: path } : { pick: null })} />
+          </>
+        );
+      if (!isNotes(params) && loaded.connections.length && loaded.pong.features?.includes("release"))
+        return <ChecksPage connections={loaded.connections} views={loaded.views} write={props.write} compound params={params} setParams={setInsParams} lead={props.lead} />;
+      return <CompoundPage params={params} setParams={setInsParams} lead={props.lead} canWrite={props.write} />;
+    }
     return <InsightPage params={params} setParams={setInsParams} lead={props.lead} canDelete={loaded.pong.capabilities.insightDelete} />;
   }
 
-  if (route.page === "home" || loaded.views.length === 0) {
+  const shared = {
+    connections: loaded.connections,
+    views: loaded.views,
+    write: props.write,
+    compound: loaded.pong.features?.includes("compound") ?? false,
+    setParams: setPageParams,
+    lead: props.lead,
+  };
+  if (route.page === "today" && loaded.connections.length) return <TodayPage {...shared} params={route.params} banner={promptBanner} />;
+  if (route.page === "release" && loaded.connections.length) return <ReleasePage {...shared} params={route.params} onAddConnection={() => props.onEdit("conn", null)} />;
+
+  if (route.page !== "view" || loaded.views.length === 0) {
     const hasConn = loaded.connections.length > 0;
     return (
       <>
@@ -499,6 +581,7 @@ function Page(props: {
       connections={loaded.connections}
       target={target}
       write={props.write}
+      compound={loaded.pong.features?.includes("compound") ?? false}
       params={route.params}
       setParams={setParams}
       lead={props.lead}

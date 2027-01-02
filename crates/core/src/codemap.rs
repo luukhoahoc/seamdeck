@@ -22,30 +22,13 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::repo::list_files;
 use crate::scan::{DEFAULT_ROOT, INSIGHT_FILE, MAX_FILE_BYTES};
 
 pub const BASE_FILE: &str = "base.json";
 pub const MAP_FILE: &str = "MAP.md";
 /// Above this many files the scan stops counting lines (names are still sorted).
 const LINE_COUNT_LIMIT: usize = 50_000;
-/// Directories a scan without git never enters.
-const WALK_SKIP: [&str; 14] = [
-    ".git",
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    ".venv",
-    "venv",
-    "vendor",
-    ".next",
-    "coverage",
-    "__pycache__",
-    ".turbo",
-    ".cache",
-    ".idea",
-];
-
 // ── The source base ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,89 +280,6 @@ fn classify(path: &str) -> Kind {
         return Kind::Config;
     }
     Kind::Other
-}
-
-// ── Listing files ─────────────────────────────────────────────────────────
-
-/// Repo-relative paths with `/`, sorted: what git knows (tracked + untracked, not ignored), or a
-/// walk that skips symlinks and build folders when this is not a git repo.
-fn list_files(root: &Path) -> Vec<String> {
-    // Only the repo's own top level: a folder inside another repo (or under a home-dir repo)
-    // is walked, not listed by the outer repo's index and ignore rules.
-    let top = crate::insight::git(root, &["rev-parse", "--show-toplevel"]);
-    let is_top =
-        top.is_some_and(|t| fs::canonicalize(t.trim()).ok() == fs::canonicalize(root).ok());
-    let listed = if is_top {
-        crate::insight::git(
-            root,
-            &[
-                "ls-files",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-            ],
-        )
-    } else {
-        None
-    };
-    let mut out: Vec<String> = match listed {
-        Some(s) => {
-            // Deleted but still tracked, a symlink, or reached through a symlinked folder: not
-            // part of the tree to read (BR-I02).
-            let mut real_dirs: BTreeMap<String, bool> = BTreeMap::new();
-            let mut dir_ok = |dir: &str| -> bool {
-                let mut at = String::new();
-                for seg in dir.split('/') {
-                    if !at.is_empty() {
-                        at.push('/');
-                    }
-                    at.push_str(seg);
-                    let ok = *real_dirs.entry(at.clone()).or_insert_with(|| {
-                        fs::symlink_metadata(root.join(&at)).is_ok_and(|m| m.is_dir())
-                    });
-                    if !ok {
-                        return false;
-                    }
-                }
-                true
-            };
-            s.split('\0')
-                .filter(|p| !p.is_empty())
-                .filter(|p| p.rsplit_once('/').is_none_or(|(d, _)| dir_ok(d)))
-                .filter(|p| fs::symlink_metadata(root.join(p)).is_ok_and(|m| m.is_file()))
-                .map(str::to_owned)
-                .collect()
-        }
-        None => {
-            let mut v = Vec::new();
-            walk(root, root, &mut v);
-            v
-        }
-    };
-    out.sort();
-    out.dedup();
-    out
-}
-
-fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let Ok(ft) = e.file_type() else { continue };
-        let p = e.path();
-        if ft.is_dir() {
-            let name = e.file_name();
-            if !WALK_SKIP.iter().any(|s| name == *s) {
-                walk(root, &p, out);
-            }
-        } else if ft.is_file()
-            && let Ok(rel) = p.strip_prefix(root)
-        {
-            out.push(rel.to_string_lossy().replace('\\', "/"));
-        }
-    }
 }
 
 fn read_head(path: &Path, max: u64) -> String {
@@ -746,6 +646,15 @@ fn child_dir(path: &str, dir: &str) -> Option<String> {
 
 /// Scan `root` with the user's `ignore` globs and `purposes` kept from an earlier base.
 pub fn scan(root: &Path, previous: Option<&Base>) -> Base {
+    scan_inner(root, previous, true)
+}
+
+/// Live code map, without consulting or including legacy Insight files.
+pub fn scan_current(root: &Path) -> Base {
+    scan_inner(root, None, false)
+}
+
+fn scan_inner(root: &Path, previous: Option<&Base>, legacy: bool) -> Base {
     let ignore: Vec<String> = previous.map(|b| b.ignore.clone()).unwrap_or_default();
     let skip = ignore_set(&ignore);
     let own = [
@@ -754,7 +663,9 @@ pub fn scan(root: &Path, previous: Option<&Base>) -> Base {
     ];
     let paths: Vec<String> = list_files(root)
         .into_iter()
-        .filter(|p| !skip.is_match(p) && !own.contains(p))
+        .filter(|p| {
+            !skip.is_match(p) && !own.contains(p) && (legacy || !p.starts_with("docs/insights/"))
+        })
         .collect();
     let count_ok = paths.len() <= LINE_COUNT_LIMIT;
     let files: Vec<FileInfo> = paths
@@ -1018,7 +929,11 @@ pub fn scan(root: &Path, previous: Option<&Base>) -> Base {
             .then_with(|| a.path.cmp(&b.path))
     });
 
-    let topics = topics(root, &paths);
+    let topics = if legacy {
+        topics(root, &paths)
+    } else {
+        Vec::new()
+    };
 
     let mut langs: BTreeMap<&str, (u32, u64)> = BTreeMap::new();
     for f in &files {

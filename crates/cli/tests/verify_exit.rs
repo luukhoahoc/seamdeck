@@ -12,6 +12,7 @@ fn run(dir: &Path, program: &str, args: &[&str]) -> (i32, String) {
         .current_dir(dir)
         .args(args)
         .env("HOME", dir)
+        .env("SEAMDECK_LEGACY_INSIGHT", "1")
         .output()
         .unwrap();
     (
@@ -76,6 +77,7 @@ fn verify_exits_with_the_verdict_and_the_rerun_command_runs() {
         .current_dir(root)
         .env("PATH", path)
         .env("HOME", root)
+        .env("SEAMDECK_LEGACY_INSIGHT", "1")
         .args(["-c", &filled])
         .output()
         .unwrap();

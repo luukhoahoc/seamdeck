@@ -28,9 +28,8 @@ import { useT, uiLocale } from "../../i18n";
 import { MenuItem, Popover, useNotify } from "../../kit/overlay";
 import { LabelColors } from "../../kit/visual";
 import { columnMeta } from "../board";
-import { MarkdownContext } from "../../kit/Markdown";
-import { labelColors, people, uploadLoader } from "../extra";
-import { ConflictError, type Ticket, issueClient } from "../issues";
+import { labelColors } from "../extra";
+import { ConflictError, type Ticket } from "../issues";
 import {
   FRESH_MS,
   type Loaded,
@@ -40,19 +39,14 @@ import {
   replaceListItem,
 } from "../load";
 import { type Issue, readIssue, readMr, trackerUrl } from "../model";
-import { bodySubject, reactionClient } from "../reactions";
-import { commentOps } from "../comments";
 import { type Mr, type Pipeline, reviewClient } from "../review";
-import { uploaderFor } from "../upload";
 import { type ListCacheMode, type Target, resolve, runner } from "../transport";
-import { InsightForRef } from "../../insight/InsightForRef";
 import { useProject } from "../../insight/InsightPage";
 import { proofIndex } from "../../insight/ProofChip";
-import { insightApi } from "../../insight/model";
 import { type TopicSummary, useOverview } from "../../insight/overview";
 import { refKey } from "../../insight/model";
-import { IssueDrawer } from "./IssueDrawer";
-import { MrDrawer, PipelineDrawer } from "./ReviewDrawers";
+import { ItemPane, issueRefs, mrRefs } from "./ItemPane";
+import { PipelineDrawer } from "./ReviewDrawers";
 import { RunPipeline } from "./pipelineControls";
 import { DetailMode, errText } from "./drawer";
 import {
@@ -83,6 +77,7 @@ export function WorkView(props: {
   connections: Connection[];
   target: Target;
   write: boolean;
+  compound?: boolean;
   params: Params;
   setParams: SetParams;
   lead: ReactNode;
@@ -99,31 +94,16 @@ export function WorkView(props: {
   const targetKey = JSON.stringify(props.target);
   const target = useMemo(() => props.target, [targetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const run = useMemo(() => runner(host), [host]);
-  const md = useMemo(
-    () => ({ loadImage: uploadLoader(target, host) }),
-    [target, host],
-  );
   // Proof chips on rows and cards come from the sidebar's topic summary: no read per row.
   const [project] = useProject();
-  const ov = useOverview(host, project);
+  const ov = useOverview(host, props.compound ? null : project);
   const proofs = useMemo(() => proofIndex(ov?.topics), [ov]);
   const issueProof = useCallback(
     (x: Issue) => firstHit(proofs, issueRefs(x)),
     [proofs],
   );
   const mrProof = useCallback((m: Mr) => firstHit(proofs, mrRefs(m)), [proofs]);
-  const issues = useMemo(() => issueClient(target, run), [target, run]);
   const review = useMemo(() => reviewClient(target, run), [target, run]);
-  const reactions = useMemo(() => reactionClient(target, run), [target, run]);
-  const comments = useMemo(() => commentOps(target, run), [target, run]);
-  const loadPeople = useMemo(
-    () => (q: string) => people(target, run, q),
-    [target, run],
-  );
-  const peopleKey = `${target.connId}|${target.project}`;
-  const uploadFor = useMemo(() => uploaderFor(host, target), [host, target]);
-  const noUpload =
-    target.platform === "github" ? t("composer.noUpload.github") : undefined;
   const [data, setData] = useState<Loaded | null>(
     () => cachedList(target)?.data ?? null,
   );
@@ -513,81 +493,29 @@ export function WorkView(props: {
     body = <PipelinesView {...vp} items={data.items} />;
   }
 
+  const labelNames = (data && data.kind !== "pipelines" ? data.items : []).flatMap((x) => x.labels);
+  const pane = {
+    target,
+    write: props.write,
+    compound: props.compound ?? false,
+    onChange: replace,
+    onClose: close,
+  };
   const detail =
     opened && data?.kind === "issues" ? (
-      <IssueDrawer
-        ticket={opened as Ticket}
-        client={issues}
-        write={props.write}
+      <ItemPane
+        {...pane}
+        item={{ kind: "issue", ticket: opened as Ticket }}
         columns={data.columns}
-        knownLabels={[...new Set(data.items.flatMap((x) => x.labels))]}
-        comments={comments}
-        people={loadPeople}
-        peopleKey={peopleKey}
-        canEditLabels={target.platform !== "linear"}
-        onChange={replace}
-        onMove={(x, c) => move(x, c)}
-        onClose={close}
-        extra={(x) => <InsightForRef refs={issueRefs(x)} />}
-        reactions={reactions}
-        subject={bodySubject(
-          target,
-          "issue",
-          (opened as Ticket).raw,
-          (opened as Ticket).id,
-        )}
-        upload={uploadFor((opened as Ticket).id)}
-        noUpload={noUpload}
-        ship={
-          project
-            ? (x) =>
-                insightApi(host, project)
-                  .shipPrompt({
-                    ref: issueRefs(x)[0] ?? x.key,
-                    url: x.url,
-                    title: x.title,
-                  })
-                  .then((r) => r.text)
-            : undefined
-        }
-        shipDisabledHint={!project && host.capabilities.projectPicker ? t("ship.needProject") : undefined}
+        knownLabels={[...new Set(labelNames)]}
+        onMove={move}
       />
     ) : opened && data?.kind === "mrs" ? (
-      <MrDrawer
-        mr={opened as Mr}
-        client={review}
-        write={props.write}
-        onChange={replace}
-        onClose={close}
-        reactions={reactions}
-        subject={(m) => bodySubject(target, "mr", m.raw, m.id)}
-        comments={comments}
-        people={loadPeople}
-        peopleKey={peopleKey}
-        knownLabels={[
-          ...new Set([
-            ...colors.keys(),
-            ...data.items.flatMap((x) =>
-              "labels" in x ? (x.labels as string[]) : [],
-            ),
-          ]),
-        ]}
-        upload={uploadFor((opened as Mr).id)}
-        noUpload={noUpload}
-        extra={(m) => (
-          <InsightForRef
-            refs={mrRefs(m)}
-            head={m.sha}
-            mr={{
-              key: m.key,
-              branch: m.source,
-              sha: m.sha,
-              url: m.url,
-              target: m.target,
-            }}
-            files={() => review.diffs(m.id).then(changedPaths)}
-          />
-        )}
+      <ItemPane
+        {...pane}
+        item={{ kind: "mr", mr: opened as Mr }}
+        columns={[]}
+        knownLabels={[...new Set([...colors.keys(), ...labelNames])]}
       />
     ) : opened && data?.kind === "pipelines" ? (
       <PipelineDrawer
@@ -600,7 +528,7 @@ export function WorkView(props: {
     ) : null;
 
   return (
-    <MarkdownContext.Provider value={md}>
+    <>
       <LabelColors.Provider value={colors}>
         <DetailMode.Provider value={detailMode}>
           {header}
@@ -632,7 +560,7 @@ export function WorkView(props: {
           </div>
         </DetailMode.Provider>
       </LabelColors.Provider>
-    </MarkdownContext.Provider>
+    </>
   );
 }
 
@@ -677,21 +605,6 @@ function Skeleton() {
   );
 }
 
-/** How a topic's `refs` may name this MR: `app!5` (short) or `group/app!5` (full). */
-/** Paths an MR changes: GitLab `new_path` (`old_path` for a deletion), GitHub `filename`. */
-function changedPaths(diffs: Record<string, unknown>[]): string[] {
-  return diffs
-    .map((d) =>
-      String(
-        (d.deleted_file ? d.old_path : d.new_path) ??
-          d.filename ??
-          d.old_path ??
-          "",
-      ),
-    )
-    .filter(Boolean);
-}
-
 const firstHit = (m: Map<string, TopicSummary>, refs: string[]) => {
   for (const r of refs) {
     const s = m.get(refKey(r));
@@ -699,23 +612,3 @@ const firstHit = (m: Map<string, TopicSummary>, refs: string[]) => {
   }
   return null;
 };
-
-function mrRefs(m: Mr): string[] {
-  const full = String(
-    (m.raw as { references?: { full?: string } } | undefined)?.references
-      ?.full ?? "",
-  );
-  return [...new Set([m.key, full].filter(Boolean))];
-}
-
-/** How a topic's `refs` may name this issue: `app#12` or `group/app#12`. */
-function issueRefs(x: Ticket): string[] {
-  const full = String(
-    (x.raw as { references?: { full?: string } } | undefined)?.references
-      ?.full ?? "",
-  );
-  const short = full.split("/").pop() ?? "";
-  return [
-    ...new Set([full, short, x.key].filter((r) => r && !r.startsWith("#"))),
-  ];
-}

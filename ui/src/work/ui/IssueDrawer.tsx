@@ -43,6 +43,8 @@ export function IssueDrawer(props: {
   onClose: () => void;
   /** Below the description: the Insight topics that name this issue (BR-N09). */
   extra?: (t: Ticket) => ReactNode;
+  /** Above the description: what decides whether the item is finished. */
+  facts?: ReactNode;
   /** P2j: the agent brief to ship this issue (insight.shipPrompt). */
   ship?: (t: Ticket) => Promise<string>;
   /** Shown as a disabled tooltip on Ship when no project is picked yet. */
@@ -306,6 +308,8 @@ export function IssueDrawer(props: {
           <span title={fullDate(base.updatedAt)}>{fullDate(base.updatedAt)}</span>
         </Prop>
       </dl>
+
+      {props.facts}
 
       <section className="sd-section">
         <div className="sd-section-head">

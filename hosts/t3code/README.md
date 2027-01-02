@@ -5,7 +5,7 @@ T3 Code `0.1.13-nightly.20261125.5258` (`bf961f8121c6336915ecf7b3f97ce6e68ab38fd
 Build with `build/package-harnesses.sh /absolute/new-output-path` (the destination must not exist and must be outside the checkout). On the machine running the T3 server, add an MCP server using the supported Settings → Tools flow if present in your build, or configure the provider supported by T3. Set the executable to the packaged `t3code/seamdeck` path and arguments to:
 
 ```text
-mcp --project /absolute/path/to/git-root --app-html /absolute/path/to/t3code/insight.html
+mcp --legacy-insight --project /absolute/path/to/git-root --app-html /absolute/path/to/t3code/insight.html
 ```
 
 Both paths must be absolute; the HTML must be outside the repository being inspected. Use one server registration per project/scope and start a new thread after changing it. The HTML and executable must reside on the T3 server machine, not merely the UI client.

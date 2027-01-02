@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use seamdeck_core::context::{self, Selector};
+use seamdeck_core::context::Selector;
 use seamdeck_core::model::{Actor, ActorKind, ApprovalVia};
 use seamdeck_core::work::config;
 use seamdeck_core::{
-    accounts, against, codemap, export, flow, gate, ladder, language, prompt, report, rpc, scan,
-    schema, verify,
+    accounts, against, codemap, compound, export, flow, gate, graph, ladder, language, migration,
+    prompt, report, rpc, scan, schema, verify,
 };
 
 /// The std print macros panic when the reader has gone (`seamdeck gate | head -1`). These drop
@@ -45,6 +45,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Validate insight.json files (default: docs/insights/*/insight.json).
+    #[command(hide = true)]
     Validate {
         /// An insight.json, a topic dir, a repo root, or an insights root.
         path: Option<PathBuf>,
@@ -54,6 +55,7 @@ enum Command {
         against: Option<String>,
     },
     /// Write schema/insight.schema.json and schema/ts/*.ts from the Rust types.
+    #[command(hide = true)]
     Schema {
         /// Output directory.
         #[arg(long, default_value = "schema")]
@@ -103,8 +105,7 @@ enum Command {
         #[arg(long)]
         project: Option<PathBuf>,
     },
-    /// MCP server on stdin/stdout for coding agents: topic context, record decision, record
-    /// check (tools seamdeck_context, seamdeck_record_decision, seamdeck_record_check).
+    /// MCP server on stdin/stdout for graph navigation and scoped Compound records.
     Mcp {
         /// Project directory (default: current directory).
         #[arg(long)]
@@ -128,9 +129,12 @@ enum Command {
         /// panel and agent share one process, active repository and cache invalidation.
         #[arg(long, requires = "full")]
         with_tools: bool,
+        #[arg(long, hide = true)]
+        legacy_insight: bool,
     },
     /// May the agent say "done"? Compares the branch with its base and the topic. Exit 0 ok, 1
     /// violations, 2 usage or git error. Reads only.
+    #[command(hide = true)]
     Gate {
         #[command(flatten)]
         topic: TopicArgs,
@@ -156,6 +160,7 @@ enum Command {
     /// Scan the repo's code and docs and write its source base for Insight: docs/insights/base.json
     /// (for tools) and docs/insights/MAP.md (for people). Running it again keeps the purposes and
     /// `ignore` you edited in base.json.
+    #[command(hide = true)]
     Init {
         /// Repo folder (default: the git top level of the current directory).
         path: Option<PathBuf>,
@@ -166,8 +171,59 @@ enum Command {
         #[arg(long, conflicts_with = "dry_run")]
         check: bool,
     },
-    /// Print the code map from docs/insights/base.json: `compact` (default, for an agent's
-    /// context), `tree`, `md` or `json`; with --module, one module's folders and files.
+    /// Rank files to read using structural links and Git history (up to 2 KB).
+    Why {
+        /// One or more paths, keywords, or issue references.
+        #[arg(required = true, num_args = 1..=8)]
+        selectors: Vec<String>,
+    },
+    /// Find a minimum-cost known route between two indexed files (up to 2 KB).
+    Path { from: String, to: String },
+    /// Show structural modules and linked, current business decisions.
+    Arch {
+        module: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Say how much of each merged commit is really in a branch. Reads only.
+    Landed {
+        /// The branch or tag that ships.
+        target: String,
+        /// The branch the commits were merged into.
+        #[arg(long)]
+        from: String,
+        #[arg(required = true)]
+        commits: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect one Compound record and its current status.
+    Show {
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a scoped decision or lesson from JSON (- reads stdin). New claims are candidates.
+    Record { input: PathBuf },
+    /// Prepare a reviewed revision locally. It stays a candidate until published on the default branch.
+    Attest {
+        id: String,
+        #[arg(long)]
+        reviewer: String,
+        #[arg(long)]
+        source: String,
+    },
+    /// List candidates, conflicts, and records needing revalidation. Writes nothing.
+    Refresh {
+        #[arg(long)]
+        json: bool,
+    },
+    /// List old files and command references. Deletion requires the reviewed checkout ID.
+    Migrate {
+        #[arg(long, value_name = "REVIEW_ID")]
+        apply: Option<String>,
+    },
+    /// Scan the current code map without storing it. Filter to one module with --module.
     Map {
         #[arg(long, default_value = "compact", value_parser = ["compact", "tree", "md", "json"])]
         format: String,
@@ -180,6 +236,7 @@ enum Command {
     },
     /// Print the check table of a topic: `mr` (Markdown for the MR description) or `csv` (for
     /// QC's sheet; UTF-8 with BOM).
+    #[command(hide = true)]
     Export {
         #[command(flatten)]
         topic: TopicArgs,
@@ -188,6 +245,7 @@ enum Command {
     },
     /// Where a topic is in its project flow: current step, whose turn, what is missing. With
     /// --record, change it instead (same JSON as the MCP tool seamdeck_record_flow).
+    #[command(hide = true)]
     Flow {
         #[command(flatten)]
         topic: TopicArgs,
@@ -206,8 +264,8 @@ enum Command {
         title: Option<String>,
         #[arg(long)]
         branch: Option<String>,
-        #[arg(long, default_value = "full", value_parser = ["lite", "full"])]
-        mode: String,
+        #[arg(long, value_parser = ["lite", "full"], hide = true)]
+        mode: Option<String>,
     },
     /// Show or change what a host may do (off until turned on here or in the settings page).
     Host {
@@ -229,6 +287,7 @@ enum Command {
         repo: PathBuf,
     },
     /// Run one guard, or record a test report, and keep a receipt for the commit.
+    #[command(hide = true)]
     Verify {
         /// Shell command to run.
         #[arg(required_unless_present_any = ["junit", "ctrf"])]
@@ -270,12 +329,14 @@ enum Command {
         root: Option<PathBuf>,
     },
     /// List a topic's guard receipts and whether each is stale.
+    #[command(hide = true)]
     Guards {
         #[arg(long)]
         topic: String,
     },
     /// Import offline evidence records (JSONL, seamdeck.evidence/1) into guard.json.
     /// Runs no command and changes no branch; duplicates are skipped.
+    #[command(hide = true)]
     Evidence {
         #[arg(long)]
         topic: String,
@@ -329,7 +390,26 @@ fn on_off(s: &str) -> Result<bool, String> {
 }
 
 fn main() -> ExitCode {
-    match Cli::parse().command {
+    let args = Cli::parse();
+    if matches!(
+        args.command,
+        Command::Validate { .. }
+            | Command::Schema { .. }
+            | Command::Gate { .. }
+            | Command::Init { .. }
+            | Command::Export { .. }
+            | Command::Flow { .. }
+            | Command::Verify { .. }
+            | Command::Guards { .. }
+            | Command::Evidence { .. }
+            | Command::Prompt { mode: Some(_), .. }
+    ) && !seamdeck_core::repo::legacy_insight_enabled()
+    {
+        return usage_error(
+            "legacy Insight commands are disabled in this build; use Compound or inspect old files with `seamdeck migrate`",
+        );
+    }
+    match args.command {
         Command::Validate { path, against } => validate(path, against),
         Command::Schema { out } => write_schema(out),
         Command::Call {
@@ -377,12 +457,14 @@ fn main() -> ExitCode {
             host,
             assume_ui,
             with_tools,
+            legacy_insight,
         } => mcp(
             project,
             app_html,
             full.then_some(host),
             assume_ui,
             with_tools,
+            legacy_insight,
         ),
         Command::Gate {
             topic,
@@ -404,13 +486,92 @@ fn main() -> ExitCode {
             module,
             depth,
         } => run_map(&format, module.as_deref(), depth),
+        Command::Why { selectors } => run_graph(&selectors, false),
+        Command::Path { from, to } => run_graph(&[from, to], true),
+        Command::Arch { module, json } => from_root(|root| {
+            let arch =
+                graph::Graph::load(root, graph::cache_dir().as_deref())?.architecture(root)?;
+            if json {
+                json_output(serde_json::to_value(&arch))
+            } else {
+                arch.summary(module.as_deref())
+            }
+        }),
+        Command::Landed {
+            target,
+            from,
+            commits,
+            json,
+        } => from_root(|root| {
+            let report = seamdeck_core::release::check(root, &target, &from, &commits)?;
+            if json {
+                json_output(serde_json::to_value(&report))
+            } else {
+                Ok(seamdeck_core::release::summary(&report))
+            }
+        }),
+        Command::Show { id, json } => from_root(|root| {
+            let entry = compound::show(root, &id)?;
+            if json {
+                json_output(serde_json::to_value(&entry))
+            } else {
+                Ok(compound::detail(&entry))
+            }
+        }),
+        Command::Record { input } => from_root(|root| {
+            let bytes = read_compound_input(&input)?;
+            let draft = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
+            let record = compound::record(root, draft, None)?;
+            Ok(format!("{} candidate\n", record.id))
+        }),
+        Command::Attest {
+            id,
+            reviewer,
+            source,
+        } => from_root(|root| {
+            let entry = compound::show(root, &id)?;
+            let mut revision = entry.record.draft;
+            revision.supersedes = Some(id);
+            let record = compound::record(
+                root,
+                revision,
+                Some(compound::Attestation { reviewer, source }),
+            )?;
+            Ok(format!(
+                "{} candidate until published on the remote default branch\n",
+                record.id
+            ))
+        }),
+        Command::Refresh { json } => from_root(|root| {
+            let entries = compound::refresh(root)?;
+            if json {
+                json_output(serde_json::to_value(&entries))
+            } else {
+                let heading = format!("{} record(s) to review\n", entries.len());
+                Ok(compound::bounded(std::iter::once(heading).chain(
+                    entries.iter().map(|entry| {
+                        format!(
+                            "{} [{:?}] {}\n",
+                            entry.record.id, entry.status, entry.record.draft.title
+                        )
+                    }),
+                )))
+            }
+        }),
+        Command::Migrate { apply } => from_root(|root| {
+            let inventory = match apply {
+                Some(id) => migration::apply(root, &id)?,
+                None => migration::preview(root)?,
+            };
+            json_output(serde_json::to_value(&inventory))
+        }),
         Command::Prompt {
             reference,
             url,
             title,
             branch,
             mode,
-        } => run_prompt(reference, url, title, branch, &mode),
+        } => run_prompt(reference, url, title, branch, mode.as_deref()),
         Command::Ladder { rev, repo } => match ladder::report(&repo, &rev) {
             Ok(v) => {
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
@@ -526,7 +687,7 @@ fn main() -> ExitCode {
 
 fn here() -> Result<PathBuf, ExitCode> {
     std::env::current_dir()
-        .map(|d| context::project_root(&d))
+        .map(|d| seamdeck_core::repo::project_root(&d))
         .map_err(|e| usage_error(&format!("current directory: {e}")))
 }
 
@@ -690,7 +851,7 @@ fn print_gate(r: &serde_json::Value) {
 
 fn run_init(path: Option<PathBuf>, dry_run: bool, check: bool) -> ExitCode {
     let root = match path {
-        Some(p) if p.is_dir() => context::project_root(&p),
+        Some(p) if p.is_dir() => seamdeck_core::repo::project_root(&p),
         Some(p) => return usage_error(&format!("{} is not a folder", p.display())),
         None => match here() {
             Ok(p) => p,
@@ -741,17 +902,97 @@ fn run_init(path: Option<PathBuf>, dry_run: bool, check: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn from_root(op: impl FnOnce(&Path) -> Result<String, String>) -> ExitCode {
+    let root = match here() {
+        Ok(root) => root,
+        Err(code) => return code,
+    };
+    match op(&root) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => usage_error(&message),
+    }
+}
+
+fn json_output(value: serde_json::Result<serde_json::Value>) -> Result<String, String> {
+    value
+        .and_then(|v| serde_json::to_string_pretty(&v))
+        .map(|s| format!("{s}\n"))
+        .map_err(|e| e.to_string())
+}
+
+fn read_compound_input(input: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    const MAX: u64 = 24 * 1024;
+    let reader: Box<dyn Read> = if input == Path::new("-") {
+        Box::new(std::io::stdin())
+    } else {
+        Box::new(std::fs::File::open(input).map_err(|e| e.to_string())?)
+    };
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX {
+        return Err("record input exceeds 24 KiB".into());
+    }
+    Ok(bytes)
+}
+
+fn run_graph(selectors: &[String], route: bool) -> ExitCode {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let root = match here() {
+        Ok(p) => p,
+        Err(c) => return c,
+    };
+    // Accept a path relative to the current folder or to the repository root.
+    let selectors: Vec<String> = selectors
+        .iter()
+        .map(|value| {
+            let path = cwd.join(value);
+            match path.strip_prefix(&root) {
+                Ok(rel) if path.is_file() => rel.to_string_lossy().replace('\\', "/"),
+                _ => value.trim_start_matches("./").to_owned(),
+            }
+        })
+        .collect();
+    let result = if route {
+        rpc::compound_call(
+            &root,
+            "compound.path",
+            &serde_json::json!({"from":selectors[0],"to":selectors[1]}),
+        )
+    } else {
+        rpc::compound_call(
+            &root,
+            "compound.why",
+            &serde_json::json!({"selectors":selectors}),
+        )
+    }
+    .and_then(|answer| {
+        answer["text"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| "graph response has no text".into())
+    });
+    match result {
+        Ok(answer) => {
+            print!("{answer}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => usage_error(&e),
+    }
+}
+
 fn run_map(format: &str, module: Option<&str>, depth: usize) -> ExitCode {
     let root = match here() {
         Ok(p) => p,
         Err(c) => return c,
     };
-    // No base.json yet: map the repo as it is now, without writing anything.
-    let base = match codemap::load(&root) {
-        Ok(Some(b)) => b,
-        Ok(None) => codemap::scan(&root, None),
-        Err(e) => return usage_error(&e),
-    };
+    let base = codemap::scan_current(&root);
     let text = match (module, format) {
         (Some(m), _) => match codemap::render_module(&root, &base, m) {
             Ok(t) => t,
@@ -786,27 +1027,30 @@ fn run_prompt(
     url: Option<String>,
     title: Option<String>,
     branch: Option<String>,
-    mode: &str,
+    mode: Option<&str>,
 ) -> ExitCode {
-    let project = match here() {
-        Ok(p) => p,
-        Err(c) => return c,
-    };
-    let input = prompt::ShipInput {
-        reference,
-        url,
-        title,
-        branch,
-        mode: gate::Mode::parse(mode).unwrap_or(gate::Mode::Full),
-        language: language::saved(),
-    };
-    match prompt::ship(&project, &input) {
-        Ok((text, _)) => {
-            println!("{text}");
-            ExitCode::SUCCESS
+    from_root(|project| {
+        if let Some(mode) = mode {
+            let input = prompt::ShipInput {
+                reference,
+                url,
+                title,
+                branch,
+                mode: gate::Mode::parse(mode).unwrap_or(gate::Mode::Full),
+                language: language::saved(),
+            };
+            return prompt::ship(project, &input)
+                .map(|(text, _)| text)
+                .map_err(|e| e.to_string());
         }
-        Err(e) => usage_error(&e.to_string()),
-    }
+        prompt::compound_ship(
+            project,
+            &reference,
+            url.as_deref(),
+            title.as_deref(),
+            branch.as_deref(),
+        )
+    })
 }
 
 #[cfg(unix)]
@@ -816,6 +1060,7 @@ fn mcp_app(
     full: Option<String>,
     assume_ui: bool,
     with_tools: bool,
+    legacy_insight: bool,
 ) -> ExitCode {
     if project.as_ref().is_some_and(|p| !p.is_absolute()) {
         return usage_error("app mode requires an absolute --project path");
@@ -825,7 +1070,14 @@ fn mcp_app(
         return usage_error("--app-html must be an absolute path");
     }
     let opened = match full {
-        None => seamdeck_mcp::AppServer::open(project, html),
+        None if legacy_insight || seamdeck_core::repo::legacy_insight_enabled() => {
+            seamdeck_mcp::AppServer::open(project, html)
+        }
+        None => {
+            return usage_error(
+                "the old read-only Insight app is disabled by default; use the full Compound app with --full",
+            );
+        }
         Some(host) => {
             let config_path = match work_json() {
                 Ok(p) => p,
@@ -848,7 +1100,11 @@ fn mcp_app(
                     .map(Path::to_path_buf)
                     .or_else(|| std::env::current_dir().ok())
                     .unwrap_or_else(|| PathBuf::from("."));
-                s = s.with_tools(start, |k| std::env::var(k).ok());
+                s = if legacy_insight {
+                    s.with_legacy_tools(start, |k| std::env::var(k).ok())
+                } else {
+                    s.with_tools(start, |k| std::env::var(k).ok())
+                };
             }
             s
         }
@@ -861,7 +1117,7 @@ fn mcp_app(
 }
 
 #[cfg(not(unix))]
-fn mcp_app(_: Option<PathBuf>, _: &Path, _: Option<String>, _: bool, _: bool) -> ExitCode {
+fn mcp_app(_: Option<PathBuf>, _: &Path, _: Option<String>, _: bool, _: bool, _: bool) -> ExitCode {
     usage_error(
         "--app-html needs Linux or macOS: the app reads the repository through directory handles",
     )
@@ -873,15 +1129,21 @@ fn mcp(
     full: Option<String>,
     assume_ui: bool,
     with_tools: bool,
+    legacy_insight: bool,
 ) -> ExitCode {
     if let Some(html) = app_html {
-        return mcp_app(project, &html, full, assume_ui, with_tools);
+        return mcp_app(project, &html, full, assume_ui, with_tools, legacy_insight);
     }
     let start = match project.map_or_else(std::env::current_dir, |p| p.canonicalize()) {
         Ok(p) => p,
         Err(e) => return usage_error(&format!("project: {e}")),
     };
-    let mut server = seamdeck_mcp::Server::new(start).with_env(|k| std::env::var(k).ok());
+    let mut server = if legacy_insight {
+        seamdeck_mcp::Server::legacy(start)
+    } else {
+        seamdeck_mcp::Server::new(start)
+    }
+    .with_env(|k| std::env::var(k).ok());
     match server.run(std::io::stdin().lock(), std::io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => usage_error(&format!("mcp: {e}")),

@@ -55,7 +55,7 @@ fn repo() -> (tempfile::TempDir, PathBuf, String) {
 }
 
 fn server(root: &Path) -> Server {
-    let mut s = Server::new(root.to_path_buf());
+    let mut s = Server::legacy(root.to_path_buf());
     let init = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-code"}, "capabilities": {}}});
     s.handle_line(&init.to_string()).unwrap();
@@ -482,9 +482,57 @@ fn long_context_is_cut_to_the_budget() {
 }
 
 #[test]
+fn defaults_expose_only_compound_tools() {
+    let (_dir, root, _) = repo();
+    let mut server = Server::new(root);
+    let reply = server
+        .handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        .unwrap();
+    let names: Vec<_> = reply["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "seamdeck_why",
+            "seamdeck_path",
+            "seamdeck_arch",
+            "seamdeck_show",
+            "seamdeck_refresh",
+            "seamdeck_record",
+            "seamdeck_map"
+        ]
+    );
+    let reply = server
+        .handle_line(
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seamdeck_gate"}}"#,
+        )
+        .unwrap();
+    assert_eq!(reply["error"]["code"], -32602);
+}
+
+#[test]
+fn default_prompt_refuses_legacy_modes() {
+    let (_dir, root, _) = repo();
+    let mut server = Server::new(root);
+    let requested = json!({"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"seamdeck_ship","arguments":{"ref":"#12","mode":"full"}}});
+    let reply = server.handle_line(&requested.to_string()).unwrap();
+    assert_eq!(reply["error"]["code"], -32602);
+    assert!(
+        reply["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("modes are disabled")
+    );
+}
+
+#[test]
 fn protocol_basics() {
     let (_t, root, _) = repo();
-    let mut s = Server::new(root.clone());
+    let mut s = Server::legacy(root.clone());
     let r = s.handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01","clientInfo":{"name":"x"}}}"#).unwrap();
     assert_eq!(
         r["result"]["protocolVersion"],
@@ -516,6 +564,12 @@ fn protocol_basics() {
     assert_eq!(
         names,
         [
+            "seamdeck_why",
+            "seamdeck_path",
+            "seamdeck_arch",
+            "seamdeck_show",
+            "seamdeck_refresh",
+            "seamdeck_record",
             "seamdeck_context",
             "seamdeck_record_decision",
             "seamdeck_record_affect",
@@ -570,11 +624,7 @@ fn map_over_mcp_is_plain_text_and_reads_only() {
         text.contains("- . [rust] 1/1: A demo. · entry src/main.rs"),
         "{text}"
     );
-    assert!(
-        text.contains("insight topics:\n- EX csv-export")
-            && text.contains("\n- RL login-rate-limit"),
-        "{text}"
-    );
+    assert!(!text.contains("insight topics:"), "{text}");
     assert_eq!(
         v["base"],
         Value::Null,
@@ -602,7 +652,10 @@ fn ship_prompt_over_mcp() {
         .as_str()
         .unwrap();
     assert!(text.starts_with("Ship demo#12"), "{text}");
-    assert!(text.contains("topic \"RL\""), "{text}");
+    assert!(text.contains("Record zero or one"), "{text}");
+    for hint in ["seamdeck_gate", "`arch`", "`why`", "`path`"] {
+        assert!(!text.contains(hint), "unexpected {hint}: {text}");
+    }
     let msg = json!({"jsonrpc": "2.0", "id": 7, "method": "prompts/get",
         "params": {"name": "seamdeck_ship", "arguments": {}}});
     let r = s.handle_line(&msg.to_string()).unwrap();

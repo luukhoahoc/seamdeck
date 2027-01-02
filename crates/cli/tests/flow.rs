@@ -24,6 +24,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 fn seamdeck(root: &Path, args: &[&str]) -> (i32, Value, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_seamdeck"))
+        .env("SEAMDECK_LEGACY_INSIGHT", "1")
         .current_dir(root)
         .args(args)
         .output()

@@ -572,7 +572,7 @@ describe("Work view", () => {
     const legacy = { connections: [{ name: "Old", platform: "gitlab" }], views: [{ name: "Old board" }], active: null };
     const { host, calls } = fakeCore({ write: false, legacy });
     renderApp(host, "");
-    await screen.findByRole("button", { name: /Fix login/ });
+    await screen.findByRole("heading", { name: "Today" });
     expect(calls.indexOf("work.config.import")).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf("work.config.import")).toBeLessThan(calls.indexOf("work.config.get"));
   });
@@ -611,20 +611,22 @@ describe("Work view: plugin parity", () => {
   });
 
   it("opening and closing an item does not reload the list", async () => {
-    const { host, calls } = fakeCore({ write: false });
+    const { host, paths } = fakeCore({ write: false });
     renderApp(host, "#/v/v1?layout=list");
     await screen.findByRole("button", { name: /Fix login/ });
     await new Promise((r) => setTimeout(r, 50));
-    const before = calls.filter((c) => c.startsWith("work.")).length;
+    const before = paths.length;
     fireEvent.keyDown(document.body, { key: "j" });
     fireEvent.keyDown(document.body, { key: "Enter" });
     await screen.findByRole("complementary", { name: "#1" });
     fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "#1" })).toBeNull());
     await new Promise((r) => setTimeout(r, 50));
-    // The drawer may read its own item; the list, the labels and the badges are not fetched again.
-    const after = calls.filter((c) => c.startsWith("work.")).slice(before);
-    expect(after.length).toBeLessThanOrEqual(2);
+    // The drawer reads its own item (comments, reactions, linked merge requests) and nothing else:
+    // the list, the labels and the badges are not fetched again.
+    const after = paths.slice(before);
+    expect(after.filter((p) => p !== "user" && !/^projects\/(acme%2Fapp|7)\/issues\/1/.test(p))).toEqual([]);
+    expect(after.length).toBeLessThanOrEqual(3);
   });
 
   it("going back to a view shows its list at once, with no refetch while it is fresh", async () => {
