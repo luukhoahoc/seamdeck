@@ -117,6 +117,11 @@ describe("Release verdict", () => {
     expect(groupOf(change({ status: "absent", missing: 100, picked: true }))).toBe("gap");
     expect(groupOf(change({ status: "absent", missing: 100, reverted: true }))).toBe("gap");
   });
+  it("a small part undone in the release is a gap too, and never complete", () => {
+    const undone = landed(change({ status: "partial", missing: 10, reverted: true }));
+    expect(undone.group).toBe("gap");
+    expect(verdictOf([landed(change({ status: "in" })), undone], false)).toBe("gap");
+  });
   it("AC-7: nothing unchecked ever reads as complete", () => {
     const fine = landed(change({ status: "in" }));
     expect(verdictOf([fine], false)).toBe("complete");
@@ -297,6 +302,13 @@ describe("Release page", () => {
     open(fakeHost({ changes: [change({ commit: sha("b"), status: "absent", ancestor: true, reverted: true, missing: 100 })] }).host, "#/release");
     expect(await screen.findByText("Reverted in the release: 100 of 100 lines are gone")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "1 half-shipped in origin/main" })).toBeTruthy();
+  });
+
+  it("AC-7: a small part undone in the release is named, not called a resolved conflict", async () => {
+    open(fakeHost({ changes: [change({ commit: sha("b"), status: "partial", ancestor: true, reverted: true, missing: 10 })] }).host, "#/release");
+    expect(await screen.findByText("Reverted in the release: 10 of 100 lines are gone")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "1 half-shipped in origin/main" })).toBeTruthy();
+    expect(screen.queryByText(/conflict resolved by hand/)).toBeNull();
   });
 
   it("AC-7: a list cut short says how far it read, not that nothing is unknown", async () => {

@@ -41,9 +41,11 @@ export function groupOf(c: Change | undefined): Group {
     case "partial":
     case "absent": {
       const share = c.missing / c.checked;
+      // Someone took it out on purpose: however little is gone, it is not a conflict resolved by hand.
+      if (c.reverted) return "gap";
       if (share < GAP) return "small";
-      // Named in the release, or undone there, and mostly not there is the worst case, not the normal one.
-      return c.picked || c.reverted || share < ABSENT ? "gap" : "absent";
+      // Named in the release and mostly not there is the worst case, not the normal one.
+      return c.picked || share < ABSENT ? "gap" : "absent";
     }
     case "in":
       return "in";
