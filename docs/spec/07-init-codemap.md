@@ -1,5 +1,7 @@
 # 07. `seamdeck init` + code map (Accepted 2026-12-12)
 
+> Từ 2027-01-02: `seamdeck init` và các file `docs/insights/` đã gỡ. `seamdeck map` vẫn dùng và luôn quét trực tiếp; phần về `init` bên dưới chỉ để tra lịch sử.
+
 Nguồn: sếp Học 2026-12-12 03:42: "seamdeck init để quét source code, quét tài liệu đã có để chốt source base cho insight, chốt structure source code theo nhiều dạng cho con người và AI đọc để hiểu nhanh source tiết kiệm token".
 File này thắng `06` ở chỗ `06` gọi `init` là lệnh cài MCP vào harness: việc đó đổi tên thành **`seamdeck setup`** (vẫn P2f, chưa làm).
 
