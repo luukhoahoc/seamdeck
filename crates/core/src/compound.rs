@@ -486,6 +486,20 @@ fn status(
     (Status::Verified, None)
 }
 
+/// Every record `draft` stands in for, nearest first. A reviewed revision names its own candidate,
+/// so the rule it really replaces is further down the chain.
+fn replaces(entries: &BTreeMap<String, Entry>, draft: &Draft) -> Vec<String> {
+    let mut chain = Vec::new();
+    let mut next = draft.supersedes.as_ref();
+    while let Some(id) = next.filter(|id| !chain.contains(*id)) {
+        chain.push(id.clone());
+        next = entries
+            .get(id)
+            .and_then(|e| e.record.draft.supersedes.as_ref());
+    }
+    chain
+}
+
 /// Effective records at the current checkout. A conflict is an abstention, never last-writer-wins.
 pub fn list(root: &Path) -> Result<Vec<Entry>> {
     let records = load(root)?;
@@ -535,13 +549,17 @@ pub fn list(root: &Path) -> Result<Vec<Entry>> {
                 break;
             }
         }
-        if published.contains(&e.record.id)
-            && let Some(old) = &e.record.draft.supersedes
-        {
-            replaced
-                .entry(old.clone())
-                .or_default()
-                .push(e.record.id.clone());
+        if published.contains(&e.record.id) {
+            for old in replaces(&entries, &e.record.draft) {
+                replaced
+                    .entry(old.clone())
+                    .or_default()
+                    .push(e.record.id.clone());
+                // What a published record replaced is already settled by that record.
+                if published.contains(&old) {
+                    break;
+                }
+            }
         }
     }
     let mut notices = BTreeMap::new();
@@ -687,11 +705,14 @@ pub fn record(root: &Path, draft: Draft, attestation: Option<Attestation>) -> Re
     if let Some(a) = &attestation {
         validate_attestation(&draft, a)?;
     }
-    let existing = list(root)?;
+    let existing: BTreeMap<_, _> = list(root)?
+        .into_iter()
+        .map(|e| (e.record.id.clone(), e))
+        .collect();
+    let revised = replaces(&existing, &draft);
     if let Some(old) = &draft.supersedes {
         let target = existing
-            .iter()
-            .find(|e| e.record.id == *old)
+            .get(old)
             .ok_or_else(|| format!("unknown record {old}"))?;
         if target.record.draft.claim_key.is_some()
             && target.record.draft.claim_key != draft.claim_key
@@ -705,10 +726,10 @@ pub fn record(root: &Path, draft: Draft, attestation: Option<Attestation>) -> Re
         }
     }
     if let Some(key) = &draft.claim_key
-        && let Some(other) = existing.iter().find(|e| {
+        && let Some(other) = existing.values().find(|e| {
             e.status != Status::Superseded
                 && e.record.draft.claim_key.as_ref() == Some(key)
-                && draft.supersedes.as_deref() != Some(&e.record.id)
+                && !revised.contains(&e.record.id)
         })
     {
         return Err(format!(
@@ -717,11 +738,11 @@ pub fn record(root: &Path, draft: Draft, attestation: Option<Attestation>) -> Re
         ));
     }
     let norm = normalized(&draft.title);
-    if let Some(dupe) = existing.iter().find(|e| {
+    if let Some(dupe) = existing.values().find(|e| {
         e.status != Status::Superseded
             && normalized(&e.record.draft.title) == norm
             && e.record.draft.kind == draft.kind
-            && draft.supersedes.as_deref() != Some(&e.record.id)
+            && !revised.contains(&e.record.id)
     }) {
         return Err(format!(
             "already recorded as {}; explicitly revise that record",
@@ -1022,6 +1043,81 @@ mod tests {
         let verified = relevant(&current, &["#42".into()]);
         assert_eq!(verified.len(), 1);
         assert_eq!(verified[0].record.id, replacement.id);
+    }
+
+    /// Commit what is in the work tree and make it the default branch.
+    fn publish(root: &Path) {
+        run(root, &["add", "-A"]);
+        run(root, &["commit", "-qm", "publish"]);
+        run(root, &["update-ref", "refs/remotes/origin/HEAD", "HEAD"]);
+    }
+
+    /// What `seamdeck record` then `seamdeck attest` do: a candidate, then its reviewed revision.
+    fn reviewed(root: &Path, mut draft: Draft, replaces: Option<&str>) -> Record {
+        draft.supersedes = replaces.map(str::to_owned);
+        let candidate = record(root, draft.clone(), None).unwrap();
+        publish(root);
+        draft.supersedes = Some(candidate.id);
+        let attested = record(root, draft, Some(proof())).unwrap();
+        publish(root);
+        attested
+    }
+
+    #[test]
+    fn a_reviewed_replacement_retires_the_rule_behind_its_own_candidate() {
+        let (dir, mut draft) = setup();
+        let root = dir.path();
+        // The title and the claim key stay the same through every revision.
+        draft.claim_key = Some("orders.quote".into());
+        publish(root);
+        let status = |id: &str| show(root, id).unwrap().status;
+        let first = reviewed(root, draft.clone(), None);
+        assert_eq!(status(&first.id), Status::Verified);
+
+        // An unreviewed replacement changes nothing yet.
+        draft.supersedes = Some(first.id.clone());
+        let candidate = record(root, draft.clone(), None).unwrap();
+        publish(root);
+        assert_eq!(status(&first.id), Status::Verified);
+
+        draft.supersedes = Some(candidate.id);
+        let second = record(root, draft.clone(), Some(proof())).unwrap();
+        publish(root);
+        assert_eq!(status(&first.id), Status::Superseded);
+        assert_eq!(status(&second.id), Status::Verified);
+
+        // A third revision replaces the second only: the first has one successor, not two.
+        let third = reviewed(root, draft, Some(&second.id));
+        assert_eq!(status(&first.id), Status::Superseded);
+        assert_eq!(status(&second.id), Status::Superseded);
+        assert_eq!(status(&third.id), Status::Verified);
+        let all = list(root).unwrap();
+        let current = relevant(&all, &["#42".into()]);
+        assert_eq!(current.len(), 1);
+        assert_eq!(current[0].record.id, third.id);
+    }
+
+    #[test]
+    fn two_reviewed_replacements_of_one_rule_conflict() {
+        let (dir, mut draft) = setup();
+        let root = dir.path();
+        publish(root);
+        let old = reviewed(root, draft.clone(), None);
+        draft.supersedes = Some(old.id.clone());
+        let candidates = ["Reprice on reopen", "Ask before repricing"].map(|title| {
+            draft.title = title.into();
+            (title, record(root, draft.clone(), None).unwrap().id)
+        });
+        publish(root);
+        let rivals = candidates.map(|(title, id)| {
+            draft.title = title.into();
+            draft.supersedes = Some(id);
+            record(root, draft.clone(), Some(proof())).unwrap().id
+        });
+        publish(root);
+        for id in rivals {
+            assert_eq!(show(root, &id).unwrap().status, Status::Conflict);
+        }
     }
 
     #[test]
