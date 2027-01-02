@@ -82,7 +82,7 @@ describe("Today's order", () => {
   });
 });
 
-const change = (more: Partial<Change>): Change => ({ commit: "a".repeat(40), status: "partial", ancestor: false, picked: false, checked: 100, missing: 0, files: [], more_files: 0, ...more });
+const change = (more: Partial<Change>): Change => ({ commit: "a".repeat(40), status: "partial", ancestor: false, reverted: false, picked: false, checked: 100, missing: 0, files: [], more_files: 0, ...more });
 const landed = (c?: Change): Landed => ({ mr: {} as Mr, mergedAt: "", sha: c?.commit ?? null, change: c, group: groupOf(c) });
 
 describe("Cut-short lists", () => {
@@ -115,6 +115,7 @@ describe("Release verdict", () => {
   });
   it("a change the release names but does not carry is a gap", () => {
     expect(groupOf(change({ status: "absent", missing: 100, picked: true }))).toBe("gap");
+    expect(groupOf(change({ status: "absent", missing: 100, reverted: true }))).toBe("gap");
   });
   it("AC-7: nothing unchecked ever reads as complete", () => {
     const fine = landed(change({ status: "in" }));
@@ -290,6 +291,27 @@ describe("Release page", () => {
   it("AC-7: does not say complete while one change is unchecked", async () => {
     open(fakeHost({ changes: [change({ commit: sha("b"), status: "in" }), change({ commit: sha("c"), status: "in" })] }).host, "#/release");
     expect(await screen.findByRole("heading", { name: /Could not check everything \(1 unknown\)/ })).toBeTruthy();
+  });
+
+  it("AC-7: a change undone in the release is a gap that says so", async () => {
+    open(fakeHost({ changes: [change({ commit: sha("b"), status: "absent", ancestor: true, reverted: true, missing: 100 })] }).host, "#/release");
+    expect(await screen.findByText("Reverted in the release: 100 of 100 lines are gone")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "1 half-shipped in origin/main" })).toBeTruthy();
+  });
+
+  it("AC-7: a list cut short says how far it read, not that nothing is unknown", async () => {
+    const merged = Array.from({ length: 200 }, (_, i) => rawMr(100 + i, `Change ${i}`, { state: "merged", merged_at: new Date(Date.now() - 3_600_000).toISOString(), updated_at: new Date().toISOString(), merge_commit_sha: sha("c") }));
+    const { host } = fakeHost({ changes: [change({ commit: sha("c"), status: "in", ancestor: true })] });
+    const answer = host.invoke.bind(host);
+    host.invoke = async <T,>(method: string, params: Raw = {}) => {
+      const path = ((params.args as string[] | undefined) ?? []).find((x) => x.includes("state=merged"));
+      if (method !== "work.cli" || !path) return answer<T>(method, params);
+      const page = Number(/&page=(\d+)/.exec(path)?.[1] ?? 1);
+      return { output: JSON.stringify(merged.slice((page - 1) * 100, page * 100)) } as T;
+    };
+    open(host, "#/release");
+    expect(await screen.findByRole("heading", { name: "Checked only the 200 latest changes" })).toBeTruthy();
+    expect(screen.queryByText(/unknown/)).toBeNull();
   });
 
   it("AC-8: an issue shows its merge requests, open checklist lines, and whether the change shipped", async () => {

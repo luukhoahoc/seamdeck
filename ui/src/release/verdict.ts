@@ -7,6 +7,8 @@ export interface Change {
   commit: string;
   status: "in" | "partial" | "absent" | "skipped" | "unclear" | "unknown";
   ancestor: boolean;
+  /** It was in the release's history, and a later commit there undid it. */
+  reverted: boolean;
   /** The release's own history names this change: someone meant to ship it. */
   picked: boolean;
   checked: number;
@@ -40,8 +42,8 @@ export function groupOf(c: Change | undefined): Group {
     case "absent": {
       const share = c.missing / c.checked;
       if (share < GAP) return "small";
-      // Named in the release and mostly not there is the worst case, not the normal one.
-      return c.picked || share < ABSENT ? "gap" : "absent";
+      // Named in the release, or undone there, and mostly not there is the worst case, not the normal one.
+      return c.picked || c.reverted || share < ABSENT ? "gap" : "absent";
     }
     case "in":
       return "in";
@@ -75,7 +77,7 @@ export function verdictOf(items: Landed[], capped: boolean): Verdict {
 /** A text an agent can act on: what is missing, where, and what not to do. */
 export function brief(report: Report, items: Landed[]): string {
   const lines = items.flatMap((x) => [
-    `- ${x.mr.key} ${x.mr.title} (${x.sha?.slice(0, 9) ?? "no commit"}): ${x.change?.missing ?? "?"} of ${x.change?.checked ?? "?"} lines missing, ${x.change?.picked ? "named in the release history" : "not named in the release history"}`,
+    `- ${x.mr.key} ${x.mr.title} (${x.sha?.slice(0, 9) ?? "no commit"}): ${x.change?.missing ?? "?"} of ${x.change?.checked ?? "?"} lines missing, ${x.change?.reverted ? "reverted in the release history" : x.change?.picked ? "named in the release history" : "not named in the release history"}`,
     ...(x.change?.files ?? []).slice(0, 8).map((f) => `  - ${f.path}: ${f.missing}/${f.checked}`),
   ]);
   return [

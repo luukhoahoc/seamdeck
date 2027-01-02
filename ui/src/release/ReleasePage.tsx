@@ -158,6 +158,8 @@ function Answer({ result, onOpen, openId }: { result: Result; onOpen: (id: strin
   const count = (g: Group) => by.get(g)?.length ?? 0;
   const gaps = by.get("gap") ?? [];
   const compared = items.length - count("docs");
+  // Nothing unknown, only a list cut short: "0 unknown" would say nothing is wrong.
+  const wording = verdict === "unsure" && !count("unsure") ? "cut" : verdict;
   const Icon = ICON[verdict];
   const fetched = report.fetched_at;
   const old = isOldFetch(fetched);
@@ -166,8 +168,8 @@ function Answer({ result, onOpen, openId }: { result: Result; onOpen: (id: strin
       <div className="sd-rel-verdict" role="status">
         <Icon className={`sd-icon sd-tone-${TONE[verdict]}`} aria-hidden="true" />
         <div>
-          <h2>{t(`rel.verdict.${verdict}`, { n: verdict === "gap" ? count("gap") : verdict === "unsure" ? count("unsure") : verdict === "absent" ? count("absent") : compared, target: report.target.name })}</h2>
-          <p>{t(`rel.next.${verdict}`, { target: report.target.name, source: report.source.name })}</p>
+          <h2>{t(`rel.verdict.${wording}`, { n: verdict === "gap" ? count("gap") : wording === "unsure" ? count("unsure") : verdict === "absent" ? count("absent") : compared, target: report.target.name })}</h2>
+          <p>{t(`rel.next.${wording}`, { target: report.target.name, source: report.source.name })}</p>
           <p className="sd-muted">
             {t("rel.basis", { n: compared, target: report.target.name, sha: report.target.sha.slice(0, 9) })}{" "}
             {fetched == null ? t("rel.neverFetched") : t("rel.fetched", { ago: ago(new Date(fetched * 1000).toISOString()) })}
@@ -226,7 +228,7 @@ function LandedRow({ x, current, onOpen }: { x: Landed; current: boolean; onOpen
       : c?.status === "skipped"
         ? t("rel.why.skipped")
         : c && x.group === "gap"
-          ? t(c.picked ? "rel.why.promised" : "rel.why.stray", { missing: c.missing, checked: c.checked, there: c.checked - c.missing })
+          ? t(c.reverted ? "rel.why.reverted" : c.picked ? "rel.why.promised" : "rel.why.stray", { missing: c.missing, checked: c.checked, there: c.checked - c.missing })
           : c?.missing
             ? t("rel.why.missing", { missing: c.missing, checked: c.checked })
             : "";

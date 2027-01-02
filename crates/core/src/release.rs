@@ -1,7 +1,8 @@
 //! Is a merged change really in a branch? Read-only: git objects in, counts out.
 //!
 //! A tracker says a change was merged; only the branch content says it shipped. A commit that is an
-//! ancestor of the branch is in. Otherwise (cherry-picks, squashes, hand-made release branches) the
+//! ancestor of the branch is in, unless a later commit there says it reverts it: then the content
+//! decides, as it does for everything else. Otherwise (cherry-picks, squashes, hand-made release branches) the
 //! change is compared line by line: a line it added must be in the branch, a line it removed must be
 //! gone. Lines the source branch itself no longer agrees with were rewritten later and are not
 //! counted, so a later rewrite does not read as a missing change. Files without comparable lines
@@ -30,7 +31,7 @@ const MIN_LINE: usize = 13;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
-    /// Every comparable line is in the branch, or the commit is part of its history.
+    /// Every comparable line is in the branch, or the commit is part of its history and not reverted.
     In,
     Partial,
     Absent,
@@ -55,6 +56,8 @@ pub struct Change {
     pub status: Status,
     /// The commit itself is in the branch's history.
     pub ancestor: bool,
+    /// A later commit in the target undid this change, and some of it is still gone.
+    pub reverted: bool,
     /// A commit only the target has names this change: someone meant to ship it.
     pub picked: bool,
     pub checked: usize,
@@ -550,6 +553,7 @@ fn compare(commit: &str, diff: &Diff, lines: &Lines, revs: &Revs) -> Change {
             _ => Status::Partial,
         },
         ancestor: false,
+        reverted: false,
         picked: false,
         checked,
         missing,
@@ -563,6 +567,7 @@ fn plain(commit: &str, status: Status, ancestor: bool) -> Change {
         commit: commit.to_owned(),
         status,
         ancestor,
+        reverted: false,
         picked: false,
         checked: 0,
         missing: 0,
@@ -581,29 +586,109 @@ fn target_only_messages(root: &Path, target: &str, source: &str) -> String {
     .unwrap_or_default()
 }
 
+/// `group/app!12` → `!12`.
+fn request_number(text: &str) -> Option<String> {
+    let digits = text.rsplit_once('!')?.1.chars();
+    let n: String = digits.take_while(char::is_ascii_digit).collect();
+    (!n.is_empty()).then(|| format!("!{n}"))
+}
+
+/// The request a merge commit says it came from.
+fn request_of(message: &str) -> Option<String> {
+    let mut lines = message.lines().rev();
+    lines.find_map(|l| request_number(l.strip_prefix("See merge request ")?))
+}
+
 /// Is a change named there: by its id (`cherry picked from commit`), its request number, or its title?
 fn named_in(root: &Path, sha: &str, messages: &str) -> bool {
     if messages.contains(sha) {
         return true;
     }
     let own = git(root, &["log", "-1", "--format=%B", sha]).unwrap_or_default();
-    let request = own.lines().rev().find_map(|l| {
-        let n: String = l
-            .strip_prefix("See merge request ")?
-            .rsplit_once('!')?
-            .1
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        (!n.is_empty()).then(|| format!("!{n}"))
-    });
-    if let Some(request) = request {
+    if let Some(request) = request_of(&own) {
         return messages
             .match_indices(&request)
             .any(|(at, m)| !messages[at + m.len()..].starts_with(|c: char| c.is_ascii_digit()));
     }
     let title = own.lines().next().unwrap_or_default().trim();
     title.chars().count() >= MIN_LINE && messages.lines().any(|l| l.trim() == title)
+}
+
+/// A commit that says it undoes another, and what it names: whole commits (a merge with everything
+/// it brought) or a request number.
+struct Revert {
+    sha: String,
+    commits: HashSet<String>,
+    request: Option<String>,
+}
+
+/// `sha` and, for a merge, every commit it brought in.
+fn brought_by(root: &Path, sha: &str) -> HashSet<String> {
+    git(root, &["rev-list", &format!("{sha}^1..{sha}"), "--"])
+        .map(|s| s.lines().map(str::to_owned).collect())
+        .filter(|s: &HashSet<String>| !s.is_empty())
+        .unwrap_or_else(|| HashSet::from([sha.to_owned()]))
+}
+
+/// The reverts in the target's history that still stand: one that was itself reverted undoes nothing.
+fn standing_reverts(root: &Path, target: &str) -> Vec<Revert> {
+    let log = git(
+        root,
+        &[
+            "log",
+            "--topo-order",
+            "--grep=^This reverts ",
+            "--format=%H%n%B%x00",
+            target,
+            "--",
+        ],
+    )
+    .unwrap_or_default();
+    let mut standing: Vec<Revert> = Vec::new();
+    // Newest first, so what undoes a revert is known before the revert itself.
+    for entry in log.split('\0') {
+        let mut lines = entry.trim_start().lines();
+        let Some(sha) = lines.next() else { continue };
+        if is_undone(root, sha, &standing) {
+            continue;
+        }
+        for line in lines {
+            let word = |prefix: &str| {
+                let rest = line.trim().strip_prefix(prefix)?;
+                rest.split_whitespace().next()
+            };
+            let commits = word("This reverts commit ")
+                .map(|w| w.trim_end_matches(|c: char| !c.is_ascii_hexdigit()))
+                .filter(|w| valid_commit(w))
+                .and_then(|w| commit_of(root, w))
+                .map(|undone| brought_by(root, &undone))
+                .unwrap_or_default();
+            let request = word("This reverts merge request ").and_then(request_number);
+            if !commits.is_empty() || request.is_some() {
+                standing.push(Revert {
+                    sha: sha.to_owned(),
+                    commits,
+                    request,
+                });
+            }
+        }
+    }
+    standing
+}
+
+fn is_undone(root: &Path, sha: &str, reverts: &[Revert]) -> bool {
+    if reverts.is_empty() {
+        return false;
+    }
+    let own = brought_by(root, sha);
+    let request = request_of(&git(root, &["log", "-1", "--format=%B", sha]).unwrap_or_default());
+    reverts.iter().any(|r| {
+        // A revert the change itself carries is part of what it shipped.
+        !own.contains(&r.sha)
+            && (r.commits.contains(sha)
+                || !own.is_disjoint(&r.commits)
+                || (request.is_some() && r.request == request))
+    })
 }
 
 /// When the remote branches were last read: a fetch here, a fetch in the main checkout of a linked
@@ -676,19 +761,29 @@ pub fn check(
         .map(|b| b.trim().to_owned())
         .unwrap_or_default();
     let messages = target_only_messages(root, &target.sha, &source.sha);
+    let reverts = standing_reverts(root, &target.sha);
     let one = |commit: &String| -> Change {
         let Some(sha) = commit_of(root, commit) else {
             return plain(commit, Status::Unknown, false);
         };
-        if git(root, &["merge-base", "--is-ancestor", &sha, &target.sha]).is_some() {
+        let ancestor = git(root, &["merge-base", "--is-ancestor", &sha, &target.sha]).is_some();
+        let undone = is_undone(root, &sha, &reverts);
+        if ancestor && !undone {
             return plain(commit, Status::In, true);
         }
+        let before = format!("{sha}^1");
+        // The target had all of an undone change, so what the source says now does not matter.
+        let (source, base) = if undone {
+            (&*sha, &*before)
+        } else {
+            (&*source.sha, &*base)
+        };
         let revs = Revs {
-            before: &format!("{sha}^1"),
+            before: &before,
             after: &sha,
             target: &target.sha,
-            source: &source.sha,
-            base: &base,
+            source,
+            base,
             moved: HashMap::new(),
         };
         // One change too large to read leaves the others answered.
@@ -699,6 +794,8 @@ pub fn check(
                 Some(compare(commit, &d, &lines, &revs))
             })
             .unwrap_or_else(|| plain(commit, Status::Unclear, false));
+        change.ancestor = ancestor;
+        change.reverted = undone && !matches!(change.status, Status::In | Status::Skipped);
         change.picked = named_in(root, &sha, &messages);
         change
     };
@@ -843,6 +940,9 @@ pub fn summary(report: &Report) -> String {
         if c.missing > 0 {
             out += &format!(", {} of {} lines missing", c.missing, c.checked);
         }
+        if c.reverted {
+            out += ", reverted there";
+        }
         if c.picked {
             out += ", named in its history";
         }
@@ -914,6 +1014,111 @@ mod tests {
         run(&root, &["merge", "-q", "--no-ff", "-m", "m", "develop"]);
         let c = one(&root, &sha);
         assert_eq!((c.status, c.ancestor), (Status::In, true));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_change_reverted_in_the_release_is_not_in() {
+        let root = repo("reverted");
+        let three = format!("{BASE}fn third() -> usize {{ 3 }}\n");
+        write(&root, "src/a.rs", &three);
+        let inner = commit(&root, "feat: third");
+        run(&root, &["checkout", "-q", "main"]);
+        run(
+            &root,
+            &[
+                "merge",
+                "-q",
+                "--no-ff",
+                "-m",
+                "Merge third\n\nSee merge request group/app!12",
+                "develop",
+            ],
+        );
+        let merge = run(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+        let state = |sha: &str| {
+            let c = one(&root, sha);
+            (c.status, c.ancestor, c.reverted, c.missing)
+        };
+        assert_eq!(state(&merge), (Status::In, true, false, 0));
+
+        // Another request's number starts the same way.
+        write(&root, "src/b.rs", "fn unrelated() -> usize { 4 }\n");
+        commit(&root, "Revert other\n\nThis reverts merge request !123");
+        assert_eq!(state(&merge), (Status::In, true, false, 0));
+
+        // Undone by the inner commit's id: the merge that brought it is undone as well.
+        run(&root, &["revert", "--no-edit", &inner]);
+        let revert = run(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+        assert_eq!(state(&inner), (Status::Absent, true, true, 1));
+        assert_eq!(state(&merge), (Status::Absent, true, true, 1));
+
+        // The source dropping it too does not turn the answer into "cannot tell".
+        run(&root, &["checkout", "-q", "develop"]);
+        run(&root, &["merge", "-q", "main"]);
+        assert_eq!(state(&merge), (Status::Absent, true, true, 1));
+
+        // Reverting the revert brings it back; a later rewrite does not undo it again.
+        run(&root, &["checkout", "-q", "main"]);
+        run(&root, &["revert", "--no-edit", &revert]);
+        assert_eq!(state(&merge), (Status::In, true, false, 0));
+        write(&root, "src/a.rs", &three.replace("{ 3 }", "{ 30 }"));
+        commit(&root, "fix: third");
+        assert_eq!(state(&merge), (Status::In, true, false, 0));
+
+        // Undone by request number, then written again by hand: the content decides.
+        write(&root, "src/a.rs", BASE);
+        commit(&root, "Revert third\n\nThis reverts merge request !12");
+        assert_eq!(state(&merge), (Status::Absent, true, true, 1));
+        write(&root, "src/a.rs", &three);
+        commit(&root, "third, again");
+        assert_eq!(state(&merge), (Status::In, true, false, 0));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_revert_counts_when_the_target_had_only_a_copy_of_the_change() {
+        let root = repo("reverted-copy");
+        write(
+            &root,
+            "src/a.rs",
+            &format!("{BASE}fn third() -> usize {{ 3 }}\n"),
+        );
+        let sha = commit(&root, "feat: third");
+        write(&root, "src/a.rs", BASE);
+        commit(&root, "drop it here too");
+        run(&root, &["checkout", "-q", "main"]);
+        write(&root, "src/b.rs", "fn unrelated() -> usize { 4 }\n");
+        commit(&root, "main moves");
+        run(&root, &["cherry-pick", &sha]);
+        write(&root, "src/a.rs", BASE);
+        commit(
+            &root,
+            &format!("Revert third\n\nThis reverts commit {sha}."),
+        );
+        let c = one(&root, &sha);
+        assert_eq!(
+            (c.status, c.ancestor, c.reverted, c.missing),
+            (Status::Absent, false, true, 1)
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_revert_inside_the_change_itself_undoes_nothing_there() {
+        let root = repo("inner-revert");
+        write(&root, "src/b.rs", "fn attempt() -> usize { 5 }\n");
+        commit(&root, "feat: attempt");
+        run(&root, &["revert", "--no-edit", "HEAD"]);
+        write(&root, "src/c.rs", "fn shipped() -> usize { 6 }\n");
+        commit(&root, "feat: shipped");
+        run(&root, &["checkout", "-q", "main"]);
+        run(&root, &["merge", "-q", "--no-ff", "-m", "m", "develop"]);
+        let merge = run(&root, &["rev-parse", "HEAD"]).trim().to_owned();
+        write(&root, "src/c.rs", "fn shipped() -> usize { 60 }\n");
+        commit(&root, "fix: shipped");
+        let c = one(&root, &merge);
+        assert_eq!((c.status, c.reverted), (Status::In, false));
         let _ = std::fs::remove_dir_all(root);
     }
 
