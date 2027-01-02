@@ -1,5 +1,5 @@
 {
   "name": "seamdeck",
-  "version": "0.10.1",
-  "description": "Repo-local project context, checks, and delivery gates for Claude Code."
+  "version": "0.11.0",
+  "description": "A code map, recorded decisions and a ship prompt for Claude Code."
 }

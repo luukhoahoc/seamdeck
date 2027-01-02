@@ -1,6 +1,6 @@
 # Install Seamdeck (guide for a coding agent)
 
-This guide installs the **published release**, not the Compound development preview in this checkout. Do not install, update, or overwrite an existing plugin or binary without the user's explicit confirmation. For preview validation, build a local candidate and run the tests against isolated settings; see the [README](../README.md#quick-start).
+This guide installs the **published release**. Do not install, update, or overwrite an existing plugin or binary without the user's explicit confirmation. Updating from 0.10 removes the old Insight commands and MCP tools; show the user the upgrade note in the [README](../README.md) first. To try an unreleased checkout, build it and run the tests against isolated settings; see [Develop](../README.md#develop).
 
 **Native Windows x64:** follow the [Windows preview](../README.md#install) instead of running the shell installer. Use only a matching Windows CI artifact or a release explicitly containing the Windows build. For OpenChamber on Windows use Add extension with `seamdeck-openchamber-win32-x64.zip`, approve the service and verify Insight in an open project. Do not install a separate CLI for the panel or substitute the generic ZIP or VSIX. Stop if that artifact is missing.
 

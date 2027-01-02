@@ -27,7 +27,7 @@ writeFileSync(
     {
       name: "seamdeck",
       version,
-      description: "Track issues, decisions and test evidence across coding agents. Check the branch before you ship.",
+      description: "Find the code and the decisions behind it. A CLI and MCP server for coding agents.",
       license: "MIT",
       repository: { type: "git", url: "git+https://github.com/LuuKhoaHoc/seamdeck.git" },
       homepage: "https://github.com/LuuKhoaHoc/seamdeck",

@@ -20,7 +20,7 @@ Success: an agent can find the right evidence before reading a large part of the
 
 A memory of "why", tied to files and issues and built partly from git history. An agent asks about a file or a route between two places and gets a bounded answer.
 
-The published 0.10.1 release uses the legacy ledger; the preview is not yet accepted for installation.
+Since 0.11.0 the ledger of topics, checks and gates is gone. 0.10.1 is the last release that has it.
 
 ## Operating Context
 

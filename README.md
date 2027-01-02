@@ -20,35 +20,31 @@
   <a href="https://github.com/LuuKhoaHoc/seamdeck/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-> [!NOTE]
-> This checkout contains the Compound development preview. The last published build still uses the old Insight workflow. See the [v0.10.1 README](https://github.com/LuuKhoaHoc/seamdeck/tree/v0.10.1#readme) for that version. Do not install this preview over an active ERP integration.
+> [!IMPORTANT]
+> **Upgrading from 0.10:** 0.11.0 removes the old Insight ledger: `gate`, `validate`, `verify`, `guards`, `evidence`, `export`, `flow` and `init`, and the MCP tools `seamdeck_context`, `seamdeck_gate` and `seamdeck_record_*`. Remove them from your scripts and agent rules first. Files in `docs/insights/` are left alone; `seamdeck migrate` lists them and the places that still call the old commands. To stay on the ledger, pin [0.10.1](https://github.com/LuuKhoaHoc/seamdeck/tree/v0.10.1#readme).
 
 [Quick start](#quick-start) · [Install](#install) · [VS Code](#vs-code) · [Zed](#zed) · [OpenChamber](#openchamber) · [Connect your agent](#connect-your-agent) · [Develop](#develop)
 
 ## Quick start
 
-Build the preview locally, then run it in the Git checkout you want to explore:
+[Install](#install) the CLI, then run it in the Git checkout you want to explore:
 
 ```sh
-cargo build --release --locked --bin seamdeck
-```
-
-From the Seamdeck source checkout, capture the preview binary's absolute path before changing directories. This does not replace your installed binary:
-
-```sh
-preview="$PWD/target/release/seamdeck"
-cd /path/to/the/repository
-"$preview" arch
-"$preview" why path/to/file.ts
-"$preview" path path/to/entry.ts path/to/service.ts
-"$preview" refresh
+seamdeck arch
+seamdeck why path/to/file.ts
+seamdeck path path/to/entry.ts path/to/service.ts
+seamdeck refresh
 ```
 
 `arch` shows module boundaries, dependency layers and decisions linked to them. `why` and `path` give bounded source-backed reading hints, not a list of files to edit. If a relation isn't indexed, search the relevant source directly. Run them when needed from the CLI, MCP, or panel. The default ship prompt does not suggest graph queries.
 
 After verified work, record zero or one reusable lesson with `seamdeck record <draft.json>`. `why` lists verified records first and candidate IDs separately. Changed, broken or replaced claims do not enter ordinary agent context. `seamdeck show <id>` inspects one record, and `seamdeck refresh` lists records that need review.
 
-Use `seamdeck migrate` for a read-only inventory of old files and potential callers. The panel never deletes them. Review the resulting list in the exact checkout before deciding what to do.
+`seamdeck landed --from <source> <release> <commits>` says how much of each merged commit is really in the branch that ships. It compares content, so it recognizes a cherry-pick. It also notices a later revert, if the commit message says `This reverts`.
+
+In the panel, **Today** lists what needs an action now, **Release** compares merged changes with the branch that ships, and **Insight** shows where the tracker and the code disagree. They read the tracker and Git when opened and store nothing.
+
+Coming from 0.10? `seamdeck migrate` is a read-only inventory of the old files and the places that may still call the old commands. The panel never deletes them. Review the list in the exact checkout before deciding what to do.
 
 ## Install
 
@@ -137,7 +133,7 @@ OpenCode, and OpenChamber with it, reads the server from `opencode.jsonc`:
 { "mcp": { "seamdeck": { "type": "local", "command": ["seamdeck", "mcp"], "enabled": true } } }
 ```
 
-In the development preview, use:
+The agent gets these tools:
 
 | Tool | When to call it |
 |---|---|
@@ -164,7 +160,7 @@ If the clipboard is unavailable, Seamdeck tries the system clipboard through the
 
 ## When Seamdeck is the wrong tool
 
-Seamdeck doesn't run or schedule agents, replace your issue tracker or remember personal preferences. If all you need is a one-off test run, use your test runner. Seamdeck is useful when the next session or reviewer needs to see **which commit** that result covered.
+Seamdeck doesn't run or schedule agents, replace your issue tracker or remember personal preferences. It doesn't run or record your tests, and it doesn't decide whether a branch may ship. Seamdeck is useful when the next session or reviewer needs to know **why** the code is the way it is, or whether a merged change really reached the release.
 
 ## Develop
 

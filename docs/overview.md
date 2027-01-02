@@ -2,7 +2,7 @@
 
 Seamdeck helps a developer or agent find the code and the decisions behind it. It is a tool for the agent you already use. It does not run agents, own tracker status, authorize a release, or replace a project's review process.
 
-This checkout contains the Compound development preview. For the published ledger workflow, see the [v0.10.1 overview](https://github.com/LuuKhoaHoc/seamdeck/blob/v0.10.1/docs/overview.md). Start with the [README](../README.md) before using the preview.
+The ledger of topics, checks and gates ended with 0.10.1; see the [v0.10.1 overview](https://github.com/LuuKhoaHoc/seamdeck/blob/v0.10.1/docs/overview.md) if you still use it. Start with the [README](../README.md).
 
 ## Three views of the same repository
 
@@ -12,7 +12,7 @@ This checkout contains the Compound development preview. For the published ledge
 | Archify | Structural communities, module boundaries, layers, fan-in/out, cycles and related verified decisions. | It cannot infer an unrecorded business policy or prove runtime behavior. |
 | Compound | Decisions and lessons with provenance, anchored to a checkout, with a history of replacements. | An agent assertion, a cache hit, or an old test is not verification. |
 
-CLI and MCP share the Rust model. The Insights panel shows Timeline, Architecture, Graph, Path, and Needs refresh. Its graph response is the same bounded answer an agent reads. Structural navigation is available on demand; the default ship prompt does not suggest it.
+CLI and MCP share the Rust model. The Insight page shows where the tracker and the code disagree; its notes add Timeline, Architecture, Graph, Path and Needs refresh. Its graph response is the same bounded answer an agent reads. Structural navigation is available on demand; the default ship prompt does not suggest it.
 
 ## Read, verify the work, then keep only what matters
 
